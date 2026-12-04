@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+/* ============================================================
+   CONSISTENCY OS — Design Tokens
+   Tailwind v4 CSS-first configuration via @theme
+   ============================================================ */
+
+@theme {
+  /* Brand colours */
+  --color-background: #080A0D;
+  --color-surface: #11151B;
+  --color-card: #151B23;
+  --color-border: #1E2630;
+  --color-muted: #4A5568;
+  --color-body: #A0ADB8;
+  --color-heading: #E2E8F0;
+
+  /* Accent colours */
+  --color-primary: #29D5F2;
+  --color-primary-dark: #1bb8d4;
+  --color-blue: #367CF7;
+  --color-success: #37D99A;
+  --color-purple: #9370FF;
+  --color-warning: #F5A623;
+  --color-danger: #EF4444;
+
+  /* Typography */
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+
+  /* Border radius */
+  --radius: 0.5rem;
+  --radius-sm: 0.25rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-full: 9999px;
+
+  /* Spacing */
+  --spacing-sidebar: 16rem; /* 256px */
+  --spacing-mobile-nav: 4rem; /* 64px */
+}
+
+/* ============================================================
+   shadcn/ui CSS variable mappings (HSL format for Radix UI)
+   ============================================================ */
+
+:root {
+  --background: 222 30% 5%;
+  --foreground: 215 25% 90%;
+
+  --card: 220 25% 10%;
+  --card-foreground: 215 25% 90%;
+
+  --popover: 220 25% 10%;
+  --popover-foreground: 215 25% 90%;
+
+  --primary: 191 90% 56%;
+  --primary-foreground: 222 30% 5%;
+
+  --secondary: 220 20% 14%;
+  --secondary-foreground: 215 20% 65%;
+
+  --muted: 220 20% 14%;
+  --muted-foreground: 215 20% 50%;
+
+  --accent: 220 20% 18%;
+  --accent-foreground: 215 25% 90%;
+
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 215 25% 90%;
+
+  --border: 220 20% 18%;
+  --input: 220 20% 18%;
+  --ring: 191 90% 56%;
+
+  --radius: 0.5rem;
+}
+
+/* ============================================================
+   Base styles
+   ============================================================ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  /* iOS PWA safe area support */
+  padding-top: env(safe-area-inset-top);
+}
+
+body {
+  background-color: #080A0D;
+  color: #A0ADB8;
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ============================================================
+   Custom scrollbar (webkit)
+   ============================================================ */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #11151B;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1E2630;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #29D5F2;
+}
+
+/* ============================================================
+   Focus styles — accessible, on-brand
+   ============================================================ */
+
+:focus-visible {
+  outline: 2px solid #29D5F2;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ============================================================
+   Selection
+   ============================================================ */
+
+::selection {
+  background-color: rgba(41, 213, 242, 0.25);
+  color: #E2E8F0;
+}

@@ -1,0 +1,461 @@
+// ============================================================
+// CONSISTENCY OS — Prisma Schema
+// Database: PostgreSQL (Neon)
+// ORM: Prisma 6
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL")
+}
+
+// ============================================================
+// NEXTAUTH MODELS
+// Required by @auth/prisma-adapter
+// ============================================================
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ============================================================
+// AUTH TOKENS (email+password flow)
+// ============================================================
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  email     String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  email     String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+// ============================================================
+// USER
+// ============================================================
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  /// bcrypt-hashed password — null for future OAuth-only accounts
+  password      String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // NextAuth relations
+  accounts Account[]
+  sessions Session[]
+
+  // App relations
+  settings             UserSettings?
+  habits               Habit[]
+  habitCompletions     HabitCompletion[]
+  goals                Goal[]
+  journalEntries       JournalEntry[]
+  scheduleItems        ScheduleItem[]
+  transactions         FinancialTransaction[]
+  financialCategories  FinancialCategory[]
+  budgets              Budget[]
+  savingsGoals         SavingsGoal[]
+}
+
+// ============================================================
+// USER SETTINGS
+// ============================================================
+
+model UserSettings {
+  id     String @id @default(cuid())
+  userId String @unique
+
+  /// Enable or disable the Money Tracker module
+  moneyTrackerEnabled Boolean @default(false)
+
+  /// ISO 4217 currency code, e.g. "INR"
+  currency String @default("INR")
+
+  /// IANA timezone string, e.g. "Asia/Kolkata"
+  timezone String @default("Asia/Kolkata")
+
+  /// Percentage at which budget warnings are triggered (0–100)
+  budgetWarningThreshold Int @default(80)
+
+  /// JSON object: { [widgetKey]: boolean } — which finance widgets appear on dashboard
+  dashboardFinanceWidgets Json @default("{}")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================
+// PRODUCTIVITY — HABITS
+// ============================================================
+
+model Habit {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String?
+  /// Hex colour for UI display, e.g. "#29D5F2"
+  color       String?
+  /// Lucide icon name
+  icon        String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schedules   HabitSchedule[]
+  completions HabitCompletion[]
+  goalHabits  GoalHabit[]
+
+  @@index([userId])
+}
+
+model HabitSchedule {
+  id      String @id @default(cuid())
+  habitId String
+
+  /// Day of week: 0 = Sunday, 1 = Monday … 6 = Saturday
+  /// -1 = every day (daily habit)
+  dayOfWeek Int
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, dayOfWeek])
+  @@index([habitId])
+}
+
+model HabitCompletion {
+  id     String @id @default(cuid())
+  habitId String
+  userId  String
+
+  /// UTC midnight of the local day this completion belongs to
+  completedOn DateTime
+
+  note      String?
+  createdAt DateTime @default(now())
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, completedOn])
+  @@index([userId, completedOn])
+}
+
+// ============================================================
+// PRODUCTIVITY — GOALS
+// ============================================================
+
+enum GoalType {
+  WEEKLY
+  PERSONAL
+  LONGTERM
+}
+
+enum GoalStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+model Goal {
+  id          String     @id @default(cuid())
+  userId      String
+  title       String
+  description String?
+  type        GoalType   @default(PERSONAL)
+  status      GoalStatus @default(IN_PROGRESS)
+  dueDate     DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goalHabits GoalHabit[]
+
+  @@index([userId])
+  @@index([userId, status])
+}
+
+model GoalHabit {
+  goalId  String
+  habitId String
+
+  goal  Goal  @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@id([goalId, habitId])
+}
+
+// ============================================================
+// PRODUCTIVITY — SCHEDULE
+// ============================================================
+
+model ScheduleItem {
+  id          String    @id @default(cuid())
+  userId      String
+  title       String
+  description String?
+  startTime   DateTime
+  endTime     DateTime?
+  isCompleted Boolean   @default(false)
+
+  /// UTC midnight of the local calendar day this item belongs to
+  date      DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date])
+}
+
+// ============================================================
+// PRODUCTIVITY — JOURNAL
+// ============================================================
+
+model JournalEntry {
+  id      String  @id @default(cuid())
+  userId  String
+  content String  @db.Text
+  mood    String?
+
+  /// UTC midnight of the local calendar day this entry belongs to
+  date      DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// One entry per user per day
+  @@unique([userId, date])
+  @@index([userId])
+}
+
+// ============================================================
+// FINANCIAL — ENUMS
+// ============================================================
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  DEBIT_CARD
+  CREDIT_CARD
+  OTHER
+}
+
+enum ContributionType {
+  CONTRIBUTION
+  WITHDRAWAL
+}
+
+// ============================================================
+// FINANCIAL — TRANSACTIONS
+// ============================================================
+
+model FinancialTransaction {
+  id    String @id @default(cuid())
+  userId String
+
+  title       String
+  /// Always positive. Stored as Decimal(14,2) — never Float.
+  amount      Decimal         @db.Decimal(14, 2)
+  type        TransactionType
+  categoryId  String
+  paymentMethod PaymentMethod
+
+  /// When this transaction actually occurred (user-supplied date/time)
+  occurredAt DateTime
+
+  description String?
+  notes       String?
+
+  /// Client-generated UUID to prevent duplicate submissions.
+  /// Unique per user — server rejects duplicates.
+  idempotencyKey String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category FinancialCategory @relation(fields: [categoryId], references: [id])
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, occurredAt])
+  @@index([userId, type, occurredAt])
+  @@index([userId, categoryId, occurredAt])
+}
+
+// ============================================================
+// FINANCIAL — CATEGORIES
+// ============================================================
+
+model FinancialCategory {
+  id   String @id @default(cuid())
+
+  /// null = system default category (available to all users)
+  /// non-null = user-created category
+  userId String?
+
+  name       String
+  type       TransactionType
+  isDefault  Boolean @default(false)
+  isArchived Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User?                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions FinancialTransaction[]
+  budgets      Budget[]
+
+  /// A user cannot have two categories with the same name and type.
+  /// System categories (userId = null) are excluded from this unique constraint
+  /// because Prisma treats null as distinct for unique constraints.
+  @@unique([userId, name, type])
+  @@index([userId, type])
+}
+
+// ============================================================
+// FINANCIAL — BUDGETS
+// ============================================================
+
+model Budget {
+  id     String @id @default(cuid())
+  userId String
+
+  /// Budget period in YYYY-MM format, e.g. "2026-11"
+  period String
+
+  /// null = overall monthly budget (not tied to a specific category)
+  categoryId String?
+
+  /// Maximum spend for this period. Decimal(14,2) — never Float.
+  limitAmount Decimal @db.Decimal(14, 2)
+
+  /// Override the user's default warning threshold for this budget (0–100).
+  /// null = use UserSettings.budgetWarningThreshold
+  warningThreshold Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category FinancialCategory? @relation(fields: [categoryId], references: [id])
+
+  /// One budget per period per category per user.
+  /// A null categoryId counts as the overall budget — allowed once per period per user.
+  @@unique([userId, period, categoryId])
+  @@index([userId, period])
+}
+
+// ============================================================
+// FINANCIAL — SAVINGS GOALS
+// ============================================================
+
+model SavingsGoal {
+  id     String @id @default(cuid())
+  userId String
+
+  name         String
+  /// Decimal(14,2) — never Float
+  targetAmount Decimal @db.Decimal(14, 2)
+  /// Denormalised sum of contributions minus withdrawals.
+  /// Updated atomically in the same DB transaction as each contribution.
+  currentAmount Decimal @db.Decimal(14, 2) @default(0)
+
+  targetDate  DateTime?
+  description String?
+  isCompleted Boolean   @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contributions SavingsContribution[]
+
+  @@index([userId])
+}
+
+model SavingsContribution {
+  id            String @id @default(cuid())
+  savingsGoalId String
+
+  type   ContributionType
+  /// Decimal(14,2) — always positive. The type field determines direction.
+  amount Decimal          @db.Decimal(14, 2)
+
+  /// When this contribution or withdrawal was made
+  date DateTime
+  note String?
+
+  createdAt DateTime @default(now())
+
+  savingsGoal SavingsGoal @relation(fields: [savingsGoalId], references: [id], onDelete: Cascade)
+
+  @@index([savingsGoalId])
+  @@index([savingsGoalId, date])
+}
