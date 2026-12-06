@@ -14,8 +14,11 @@ import {
 } from "@/lib/productivity/dates";
 import {
   calculateHabitStreaks,
+  isHabitPausedOnDateStr,
   isHabitScheduledOnDateStr,
+  normalizePausedRanges,
 } from "@/lib/productivity/streaks";
+import { DEFAULT_HABIT_COLOR } from "@/lib/productivity/habit-colors";
 import type {
   DailyCompletionTrendPoint,
   HabitAnalyticsRow,
@@ -70,6 +73,7 @@ export async function getProductivityAnalytics(
   // Precompute per-habit date sets and streaks
   const habitData = habits.map((habit) => {
     const scheduleDays = habit.schedules.map((s) => s.dayOfWeek);
+    const pausedRanges = normalizePausedRanges(habit.pausedRanges);
     const completedDateStrs = habit.completions.map((c) =>
       storageDateToLocalDateStr(c.completedOn, timezone)
     );
@@ -78,12 +82,16 @@ export async function getProductivityAnalytics(
       scheduleDays,
       completedDateStrs,
       todayStr,
+      pausedRanges,
+      isPaused: habit.isPaused,
     });
     return {
       id: habit.id,
       name: habit.name,
-      color: habit.color ?? "#29D5F2",
+      color: habit.color ?? DEFAULT_HABIT_COLOR,
       scheduleDays,
+      pausedRanges,
+      isPaused: habit.isPaused,
       completedSet,
       stats,
     };
@@ -98,7 +106,13 @@ export async function getProductivityAnalytics(
     let completed = 0;
 
     for (const h of habitData) {
-      if (isHabitScheduledOnDateStr(h.scheduleDays, dayStr)) {
+      const paused = isHabitPausedOnDateStr(
+        dayStr,
+        h.pausedRanges,
+        h.isPaused,
+        todayStr
+      );
+      if (isHabitScheduledOnDateStr(h.scheduleDays, dayStr) && !paused) {
         scheduled++;
         if (h.completedSet.has(dayStr)) {
           completed++;
@@ -124,7 +138,13 @@ export async function getProductivityAnalytics(
       let scheduledDaysCount = 0;
       let completedDaysCount = 0;
       for (const dayStr of dateRange) {
-        if (isHabitScheduledOnDateStr(h.scheduleDays, dayStr)) {
+        const paused = isHabitPausedOnDateStr(
+          dayStr,
+          h.pausedRanges,
+          h.isPaused,
+          todayStr
+        );
+        if (isHabitScheduledOnDateStr(h.scheduleDays, dayStr) && !paused) {
           scheduledDaysCount++;
           if (h.completedSet.has(dayStr)) {
             completedDaysCount++;

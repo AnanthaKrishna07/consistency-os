@@ -12,11 +12,13 @@ import {
 import {
   calculateHabitStreaks,
   isHabitScheduledOnDateStr,
+  normalizePausedRanges,
 } from "@/lib/productivity/streaks";
 import type { HabitDetailDTO, HabitDTO } from "@/types/productivity";
 
 /**
- * Fetch all habits for a user with schedules, streak stats, and last-7-day completion map.
+ * Fetch all habits for a user with schedules, streak stats, pause state,
+ * reminder config, and completion history.
  */
 export async function getHabitsWithStats(
   userId: string,
@@ -42,11 +44,12 @@ export async function getHabitsWithStats(
         orderBy: { completedOn: "desc" },
       },
     },
-    orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
+    orderBy: [{ isActive: "desc" }, { isPaused: "asc" }, { createdAt: "asc" }],
   });
 
   return habits.map((habit) => {
     const scheduleDays = habit.schedules.map((s) => s.dayOfWeek);
+    const pausedRanges = normalizePausedRanges(habit.pausedRanges);
     const completedDateStrs = habit.completions.map((c) =>
       storageDateToLocalDateStr(c.completedOn, timezone)
     );
@@ -55,12 +58,16 @@ export async function getHabitsWithStats(
       scheduleDays,
       completedDateStrs,
       todayStr,
+      pausedRanges,
+      isPaused: habit.isPaused,
     });
 
     const recentCompletions: Record<string, boolean> = {};
     for (const dayStr of last7Days) {
       recentCompletions[dayStr] = completedSet.has(dayStr);
     }
+
+    const completedDates = [...completedSet].sort();
 
     return {
       id: habit.id,
@@ -69,10 +76,15 @@ export async function getHabitsWithStats(
       color: habit.color,
       icon: habit.icon,
       isActive: habit.isActive,
+      isPaused: habit.isPaused,
+      pausedRanges,
+      reminderEnabled: habit.reminderEnabled,
+      reminderTime: habit.reminderTime,
       scheduleDays,
       isScheduledToday: isHabitScheduledOnDateStr(scheduleDays, todayStr),
       stats,
       recentCompletions,
+      completedDates,
       createdAt: habit.createdAt.toISOString(),
       updatedAt: habit.updatedAt.toISOString(),
     };
@@ -120,6 +132,7 @@ export async function getHabitDetail(
   if (!habit) return null;
 
   const scheduleDays = habit.schedules.map((s) => s.dayOfWeek);
+  const pausedRanges = normalizePausedRanges(habit.pausedRanges);
   const completions = habit.completions.map((c) => ({
     id: c.id,
     date: storageDateToLocalDateStr(c.completedOn, timezone),
@@ -133,6 +146,8 @@ export async function getHabitDetail(
     scheduleDays,
     completedDateStrs,
     todayStr,
+    pausedRanges,
+    isPaused: habit.isPaused,
   });
 
   const recentCompletions: Record<string, boolean> = {};
@@ -147,10 +162,15 @@ export async function getHabitDetail(
     color: habit.color,
     icon: habit.icon,
     isActive: habit.isActive,
+    isPaused: habit.isPaused,
+    pausedRanges,
+    reminderEnabled: habit.reminderEnabled,
+    reminderTime: habit.reminderTime,
     scheduleDays,
     isScheduledToday: isHabitScheduledOnDateStr(scheduleDays, todayStr),
     stats,
     recentCompletions,
+    completedDates: [...completedSet].sort(),
     completions,
     linkedGoals: habit.goalHabits.map((gh) => gh.goal),
     createdAt: habit.createdAt.toISOString(),

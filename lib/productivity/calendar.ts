@@ -5,11 +5,17 @@
 import { db } from "@/lib/db";
 import { endOfMonth, format, startOfMonth } from "date-fns";
 import {
+  getLocalTodayStr,
   listDateStrRange,
   localDateRangeToUtc,
   storageDateToLocalDateStr,
 } from "@/lib/productivity/dates";
-import { isHabitScheduledOnDateStr } from "@/lib/productivity/streaks";
+import {
+  isHabitPausedOnDateStr,
+  isHabitScheduledOnDateStr,
+  normalizePausedRanges,
+} from "@/lib/productivity/streaks";
+import { DEFAULT_HABIT_COLOR } from "@/lib/productivity/habit-colors";
 
 export interface CalendarDayHabit {
   id: string;
@@ -154,17 +160,24 @@ export async function getMonthlyCalendarData(
     });
   }
 
+  const todayStr = getLocalTodayStr(timezone);
   const days: Record<string, CalendarDaySummary> = {};
   for (const dStr of dateStrs) {
     const doneSet = completionMap.get(dStr) ?? new Set<string>();
     const dayHabits: CalendarDayHabit[] = habits.map((h) => {
       const scheduleDays = h.schedules.map((s) => s.dayOfWeek);
-      const scheduled = isHabitScheduledOnDateStr(scheduleDays, dStr);
+      const paused = isHabitPausedOnDateStr(
+        dStr,
+        normalizePausedRanges(h.pausedRanges),
+        h.isPaused,
+        todayStr
+      );
+      const scheduled = isHabitScheduledOnDateStr(scheduleDays, dStr) && !paused;
       const completed = doneSet.has(h.id);
       return {
         id: h.id,
         name: h.name,
-        color: h.color ?? "#29D5F2",
+        color: h.color ?? DEFAULT_HABIT_COLOR,
         completed,
         scheduled,
       };

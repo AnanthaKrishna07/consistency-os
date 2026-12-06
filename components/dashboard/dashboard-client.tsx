@@ -65,7 +65,7 @@ export function DashboardClient({
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const scheduledToday = habits.filter((h) => h.isScheduledToday);
+  const scheduledToday = habits.filter((h) => !h.isPaused && h.isScheduledToday);
   const completedTodayCount = scheduledToday.filter(
     (h) => h.stats.completedToday
   ).length;

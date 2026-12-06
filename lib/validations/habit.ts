@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // ============================================================
-// HABIT SCHEDULE (day of week)
+// HABIT SCHEDULE (day of week) & REMINDER
 // ============================================================
 
 const DayOfWeekSchema = z
@@ -9,6 +9,10 @@ const DayOfWeekSchema = z
   .int()
   .min(-1, "Day of week must be -1 (daily) or 0–6")
   .max(6, "Day of week must be -1 (daily) or 0–6");
+
+const ReminderTimeSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Reminder time must be HH:mm (24-hour)");
 
 // ============================================================
 // CREATE HABIT
@@ -28,7 +32,7 @@ export const CreateHabitSchema = z.object({
     .nullable(),
   color: z
     .string()
-    .regex(/^#[0-9A-Fa-f]{6}$/, "Color must be a valid hex code, e.g. #29D5F2")
+    .regex(/^#[0-9A-Fa-f]{6}$/, "Color must be a valid hex code, e.g. #34D399")
     .optional()
     .nullable(),
   icon: z
@@ -41,6 +45,8 @@ export const CreateHabitSchema = z.object({
     .array(DayOfWeekSchema)
     .min(1, "At least one schedule day is required")
     .max(8, "Cannot schedule more than 8 days"),
+  reminderEnabled: z.boolean().optional(),
+  reminderTime: ReminderTimeSchema.optional().nullable(),
 });
 
 export type CreateHabitInput = z.infer<typeof CreateHabitSchema>;
@@ -74,12 +80,15 @@ export const UpdateHabitSchema = z.object({
     .max(8)
     .optional(),
   isActive: z.boolean().optional(),
+  isPaused: z.boolean().optional(),
+  reminderEnabled: z.boolean().optional(),
+  reminderTime: ReminderTimeSchema.nullable().optional(),
 });
 
 export type UpdateHabitInput = z.infer<typeof UpdateHabitSchema>;
 
 // ============================================================
-// COMPLETE HABIT
+// COMPLETE / UNCOMPLETE HABIT
 // ============================================================
 
 export const CompleteHabitSchema = z.object({
@@ -94,10 +103,6 @@ export const CompleteHabitSchema = z.object({
 });
 
 export type CompleteHabitInput = z.infer<typeof CompleteHabitSchema>;
-
-// ============================================================
-// UNCOMPLETE HABIT
-// ============================================================
 
 export const UncompleteHabitSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD"),

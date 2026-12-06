@@ -1,5 +1,10 @@
 import type { GoalStatus, GoalType } from "@prisma/client";
 
+export interface HabitPauseRange {
+  from: string; // YYYY-MM-DD in user timezone
+  to: string | null; // null while currently paused
+}
+
 export interface HabitStreakStats {
   currentStreak: number;
   longestStreak: number;
@@ -15,10 +20,15 @@ export interface HabitDTO {
   color: string | null;
   icon: string | null;
   isActive: boolean;
+  isPaused: boolean;
+  pausedRanges: HabitPauseRange[];
+  reminderEnabled: boolean;
+  reminderTime: string | null;
   scheduleDays: number[];
   isScheduledToday: boolean;
   stats: HabitStreakStats;
   recentCompletions: Record<string, boolean>;
+  completedDates: string[];
   createdAt: string;
   updatedAt: string;
 }

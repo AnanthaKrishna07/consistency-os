@@ -6,6 +6,7 @@ import {
   UncompleteHabitSchema,
 } from "@/lib/validations/habit";
 import {
+  getLocalTodayStr,
   getUserTimezone,
   localDateStrToStorageDate,
 } from "@/lib/productivity/dates";
@@ -42,6 +43,11 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const timezone = await getUserTimezone(userId);
+    const todayStr = getLocalTodayStr(timezone);
+    if (parsed.data.date > todayStr) {
+      return apiError("Cannot log completions for future dates.", 400);
+    }
+
     const completedOn = localDateStrToStorageDate(parsed.data.date, timezone);
 
     await db.habitCompletion.upsert({
@@ -107,6 +113,11 @@ export async function DELETE(request: Request, context: RouteContext) {
     }
 
     const timezone = await getUserTimezone(userId);
+    const todayStr = getLocalTodayStr(timezone);
+    if (parsed.data.date > todayStr) {
+      return apiError("Cannot log completions for future dates.", 400);
+    }
+
     const completedOn = localDateStrToStorageDate(parsed.data.date, timezone);
 
     await db.habitCompletion.deleteMany({

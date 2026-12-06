@@ -90,6 +90,62 @@ test.describe("Auth & Productivity Module", () => {
       }
     }
 
+    // Exercise the redesigned Habits CRUD + full-colour card + weekly calendar flow
+    await page.goto("/habits", { waitUntil: "networkidle" });
+    await expect(
+      page.getByText("Build small habits. Stay consistent.")
+    ).toBeVisible();
+    await expect(page.getByText(/Today's Progress:/)).toBeVisible();
+
+    const tempHabitName = `E2E Hydration ${Date.now()}`;
+    await page.getByRole("button", { name: "New Habit" }).first().click();
+    await page.fill("#habit-name", tempHabitName);
+    await page.getByRole("button", { name: /Select Ocean Blue/ }).click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/habits") &&
+          res.request().method() === "POST"
+      ),
+      page.getByRole("button", { name: "Create Habit" }).click(),
+    ]);
+
+    const createdCard = page.locator("article", { hasText: tempHabitName });
+    await expect(createdCard).toBeVisible();
+    // Ocean Blue #38BDF8 = rgb(56, 189, 248) applied across the full card background
+    await expect(createdCard).toHaveCSS(
+      "background-color",
+      "rgb(56, 189, 248)"
+    );
+
+    // Open Habit Details and verify streamlined 2-stat + Weekly Calendar view
+    await createdCard.getByText(tempHabitName, { exact: true }).click();
+    await expect(page).toHaveURL(/\/habits\/.+/);
+    await expect(page.getByText("Current Streak")).toBeVisible();
+    await expect(page.getByText("30-Day Completion")).toBeVisible();
+    await expect(page.getByText("Weekly Calendar")).toBeVisible();
+    await expect(page.getByText("Longest Streak")).toHaveCount(0);
+
+    // Return to Overview and clean up the temporary E2E habit via the 3-dot menu
+    await page.goto("/habits", { waitUntil: "networkidle" });
+    const cleanupCard = page.locator("article", { hasText: tempHabitName });
+    await cleanupCard
+      .getByRole("button", { name: `Options for ${tempHabitName}` })
+      .click();
+    await page.getByRole("menuitem", { name: "Delete Habit" }).click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/habits/") &&
+          res.request().method() === "DELETE"
+      ),
+      page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Delete Habit" })
+        .click(),
+    ]);
+    await expect(cleanupCard).toHaveCount(0);
+
     expect(errors).toEqual([]);
   });
 });

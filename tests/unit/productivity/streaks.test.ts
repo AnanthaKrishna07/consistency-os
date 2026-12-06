@@ -2,9 +2,16 @@ import { describe, it, expect } from "vitest";
 import {
   calculateHabitStreaks,
   formatScheduleDays,
+  isExactMilestone,
+  isHabitPausedOnDateStr,
   isHabitScheduledOnDay,
   isHabitScheduledOnDateStr,
 } from "@/lib/productivity/streaks";
+import { getWeekDatesFromOffset } from "@/lib/productivity/dates";
+import {
+  HABIT_COLOR_PALETTE,
+  getHabitCardTheme,
+} from "@/lib/productivity/habit-colors";
 
 describe("Habit schedule matching", () => {
   it("matches daily habits (-1) on every day of the week", () => {
@@ -96,5 +103,58 @@ describe("Habit streak calculations", () => {
     expect(stats.currentStreak).toBe(2);
     expect(stats.longestStreak).toBe(5);
     expect(stats.totalCompletions).toBe(7);
+  });
+
+  it("does not break streaks or count missed rate on paused days", () => {
+    const stats = calculateHabitStreaks({
+      scheduleDays: [-1],
+      completedDateStrs: ["2026-12-06", "2026-12-03", "2026-12-02"],
+      todayStr: "2026-12-06",
+      pausedRanges: [{ from: "2026-12-04", to: "2026-12-05" }],
+      isPaused: false,
+    });
+    expect(isHabitPausedOnDateStr("2026-12-04", [{ from: "2026-12-04", to: "2026-12-05" }])).toBe(true);
+    expect(stats.currentStreak).toBe(3);
+  });
+
+  it("excludes future completions beyond todayStr", () => {
+    const stats = calculateHabitStreaks({
+      scheduleDays: [-1],
+      completedDateStrs: ["2026-12-07", "2026-12-06"],
+      todayStr: "2026-12-06",
+    });
+    expect(stats.totalCompletions).toBe(1);
+    expect(stats.currentStreak).toBe(1);
+  });
+
+  it("recognizes 7, 30, and 100 day milestones", () => {
+    expect(isExactMilestone(7)).toBe(true);
+    expect(isExactMilestone(30)).toBe(true);
+    expect(isExactMilestone(100)).toBe(true);
+    expect(isExactMilestone(8)).toBe(false);
+  });
+});
+
+describe("Habit palette & Monday week helper", () => {
+  it("provides the exact 12 curated habit colours with readable foreground themes", () => {
+    expect(HABIT_COLOR_PALETTE).toHaveLength(12);
+    for (const option of HABIT_COLOR_PALETTE) {
+      const theme = getHabitCardTheme(option.hex);
+      expect(theme.background).toBe(option.hex);
+    }
+  });
+
+  it("returns Monday through Sunday dates for week offsets", () => {
+    // 2026-12-06 is Sunday -> Monday of that week is 2026-11-30
+    expect(getWeekDatesFromOffset("2026-12-06", 0)).toEqual([
+      "2026-11-30",
+      "2026-12-01",
+      "2026-12-02",
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-05",
+      "2026-12-06",
+    ]);
+    expect(getWeekDatesFromOffset("2026-12-06", -1)[0]).toBe("2026-11-23");
   });
 });

@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { apiError, handleUnexpectedError, requireApiUserId } from "@/lib/api-utils";
 import { UpdateHabitSchema } from "@/lib/validations/habit";
-import { getUserTimezone } from "@/lib/productivity/dates";
+import {
+  getLocalTodayStr,
+  getUserTimezone,
+  shiftDateStr,
+} from "@/lib/productivity/dates";
 import { getHabitDetail } from "@/lib/productivity/habits";
+import { normalizePausedRanges } from "@/lib/productivity/streaks";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -39,7 +45,13 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     const existing = await db.habit.findFirst({
       where: { id, userId },
-      select: { id: true },
+      select: {
+        id: true,
+        isPaused: true,
+        pausedRanges: true,
+        reminderEnabled: true,
+        reminderTime: true,
+      },
     });
     if (!existing) {
       return apiError("Habit not found", 404);
@@ -55,8 +67,52 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    const { name, description, color, icon, scheduleDays, isActive } =
-      parsed.data;
+    const {
+      name,
+      description,
+      color,
+      icon,
+      scheduleDays,
+      isActive,
+      isPaused,
+      reminderEnabled,
+      reminderTime,
+    } = parsed.data;
+
+    const timezone = await getUserTimezone(userId);
+    const todayStr = getLocalTodayStr(timezone);
+
+    // Track pause ranges cleanly in user's local timezone without altering completions
+    let nextPausedRanges = normalizePausedRanges(existing.pausedRanges);
+    let pausedRangesChanged = false;
+
+    if (isPaused !== undefined && isPaused !== existing.isPaused) {
+      pausedRangesChanged = true;
+      if (isPaused) {
+        const last = nextPausedRanges[nextPausedRanges.length - 1];
+        if (!last || last.to !== null) {
+          nextPausedRanges = [...nextPausedRanges, { from: todayStr, to: null }];
+        }
+      } else {
+        const last = nextPausedRanges[nextPausedRanges.length - 1];
+        if (last && last.to === null) {
+          if (last.from >= todayStr) {
+            // Paused and resumed on the same local day -> cancel open range
+            nextPausedRanges = nextPausedRanges.slice(0, -1);
+          } else {
+            nextPausedRanges = [
+              ...nextPausedRanges.slice(0, -1),
+              { from: last.from, to: shiftDateStr(todayStr, -1) },
+            ];
+          }
+        }
+      }
+    }
+
+    const nextReminderEnabled =
+      reminderEnabled !== undefined ? reminderEnabled : existing.reminderEnabled;
+    const nextReminderTime =
+      reminderTime !== undefined ? reminderTime : existing.reminderTime;
 
     await db.$transaction(async (tx) => {
       await tx.habit.update({
@@ -67,6 +123,23 @@ export async function PATCH(request: Request, context: RouteContext) {
           ...(color !== undefined ? { color } : {}),
           ...(icon !== undefined ? { icon } : {}),
           ...(isActive !== undefined ? { isActive } : {}),
+          ...(isPaused !== undefined ? { isPaused } : {}),
+          ...(pausedRangesChanged
+            ? { pausedRanges: nextPausedRanges as unknown as Prisma.InputJsonValue }
+            : {}),
+          ...(reminderEnabled !== undefined
+            ? {
+                reminderEnabled: nextReminderEnabled && Boolean(nextReminderTime),
+              }
+            : {}),
+          ...(reminderTime !== undefined || reminderEnabled === false
+            ? {
+                reminderTime:
+                  nextReminderEnabled && nextReminderTime
+                    ? nextReminderTime
+                    : null,
+              }
+            : {}),
         },
       });
 
@@ -85,7 +158,6 @@ export async function PATCH(request: Request, context: RouteContext) {
       }
     });
 
-    const timezone = await getUserTimezone(userId);
     const habit = await getHabitDetail(userId, id, timezone);
 
     return NextResponse.json({ habit });

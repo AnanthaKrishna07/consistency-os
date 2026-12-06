@@ -1,65 +1,112 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import {
   Plus,
-  Check,
-  Flame,
-  Archive,
-  ArchiveRestore,
-  Pencil,
-  Trash2,
+  ChevronLeft,
   ChevronRight,
   Target,
+  Award,
+  Loader2,
+  X,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { HabitCard } from "./habit-card";
 import { HabitFormDialog } from "./habit-form-dialog";
-import { formatScheduleDays } from "@/lib/productivity/streaks";
-import { parseLocalDateStr } from "@/lib/productivity/dates";
-import { cn } from "@/lib/utils";
+import { isExactMilestone } from "@/lib/productivity/streaks";
+import {
+  getWeekDatesFromOffset,
+  parseLocalDateStr,
+} from "@/lib/productivity/dates";
 import type { HabitDTO } from "@/types/productivity";
 
 interface HabitsClientProps {
   initialHabits: HabitDTO[];
   todayStr: string;
-  last7Days: string[];
 }
 
-export function HabitsClient({
-  initialHabits,
-  todayStr,
-  last7Days,
-}: HabitsClientProps) {
+export function HabitsClient({ initialHabits, todayStr }: HabitsClientProps) {
   const router = useRouter();
   const [habits, setHabits] = useState<HabitDTO[]>(initialHabits);
   const [filter, setFilter] = useState<"active" | "archived">("active");
+  const [weekOffset, setWeekOffset] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<HabitDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<HabitDTO | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [milestoneNotice, setMilestoneNotice] = useState<{
+    habitName: string;
+    days: number;
+  } | null>(null);
 
-  const visibleHabits = habits.filter((h) =>
-    filter === "active" ? h.isActive : !h.isActive
+  const activeHabits = useMemo(
+    () => habits.filter((h) => h.isActive),
+    [habits]
+  );
+  const archivedHabits = useMemo(
+    () => habits.filter((h) => !h.isActive),
+    [habits]
   );
 
-  async function refreshHabits() {
+  const visibleHabits = filter === "active" ? activeHabits : archivedHabits;
+
+  // Today's progress: active, unpaused, scheduled today only
+  const scheduledTodayHabits = useMemo(
+    () => activeHabits.filter((h) => !h.isPaused && h.isScheduledToday),
+    [activeHabits]
+  );
+  const completedTodayCount = useMemo(
+    () => scheduledTodayHabits.filter((h) => h.stats.completedToday).length,
+    [scheduledTodayHabits]
+  );
+  const totalTodayCount = scheduledTodayHabits.length;
+  const progressPct =
+    totalTodayCount === 0
+      ? 0
+      : Math.round((completedTodayCount / totalTodayCount) * 100);
+
+  const weekDates = useMemo(
+    () => getWeekDatesFromOffset(todayStr, weekOffset),
+    [todayStr, weekOffset]
+  );
+
+  const weekLabel = useMemo(() => {
+    const start = parseLocalDateStr(weekDates[0]);
+    const end = parseLocalDateStr(weekDates[6]);
+    return `${format(start, "MMM d")} – ${format(end, "MMM d")}`;
+  }, [weekDates]);
+
+  async function refreshHabits(): Promise<HabitDTO[] | null> {
     const res = await fetch("/api/habits?includeInactive=true", {
       cache: "no-store",
     });
     if (res.ok) {
       const data = (await res.json()) as { habits: HabitDTO[] };
       setHabits(data.habits);
+      router.refresh();
+      return data.habits;
     }
     router.refresh();
+    return null;
   }
 
   async function handleToggleToday(habit: HabitDTO) {
+    if (habit.isPaused) return;
     setErrorMsg(null);
     setBusyId(habit.id);
     const nextDone = !habit.stats.completedToday;
@@ -72,9 +119,36 @@ export function HabitsClient({
       });
 
       if (!res.ok) throw new Error("Failed to toggle");
+      const updatedList = await refreshHabits();
+      if (nextDone && updatedList) {
+        const updated = updatedList.find((h) => h.id === habit.id);
+        if (updated && isExactMilestone(updated.stats.currentStreak)) {
+          setMilestoneNotice({
+            habitName: updated.name,
+            days: updated.stats.currentStreak,
+          });
+        }
+      }
+    } catch {
+      setErrorMsg("Failed to update habit completion. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handlePauseToggle(habit: HabitDTO) {
+    setErrorMsg(null);
+    setBusyId(habit.id);
+    try {
+      const res = await fetch(`/api/habits/${habit.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPaused: !habit.isPaused }),
+      });
+      if (!res.ok) throw new Error("Failed to update pause state");
       await refreshHabits();
     } catch {
-      setErrorMsg("Failed to update habit completion.");
+      setErrorMsg("Failed to update habit pause status.");
     } finally {
       setBusyId(null);
     }
@@ -98,49 +172,91 @@ export function HabitsClient({
     }
   }
 
-  async function handleDelete(habit: HabitDTO) {
-    if (
-      !window.confirm(
-        `Delete "${habit.name}" and all its completion history? This cannot be undone.`
-      )
-    ) {
-      return;
-    }
-
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
     setErrorMsg(null);
-    setBusyId(habit.id);
+    setDeleting(true);
     try {
-      const res = await fetch(`/api/habits/${habit.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/habits/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
       if (!res.ok) throw new Error("Failed to delete");
+      setDeleteTarget(null);
       await refreshHabits();
     } catch {
       setErrorMsg("Failed to delete habit.");
     } finally {
-      setBusyId(null);
+      setDeleting(false);
     }
   }
 
+  function openCreateDialog() {
+    setEditingHabit(null);
+    setDialogOpen(true);
+  }
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-6xl mx-auto">
-      {/* Header */}
+    <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
+      {/* 1. Page Heading & New Habit button */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[#E2E8F0]">Habits</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[#E2E8F0]">
+            Habits
+          </h1>
           <p className="mt-1 text-sm text-[#A0ADB8]">
-            Build daily routines, monitor streaks, and track consistency.
+            Build small habits. Stay consistent.
           </p>
         </div>
 
-        <Button
-          onClick={() => {
-            setEditingHabit(null);
-            setDialogOpen(true);
-          }}
-        >
+        <Button onClick={openCreateDialog} className="w-full sm:w-auto">
           <Plus className="h-4 w-4" />
           New Habit
         </Button>
       </div>
+
+      {/* 2. Today's Progress */}
+      <Card>
+        <CardContent className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-[#E2E8F0]">
+                Today&apos;s Progress: {completedTodayCount}/{totalTodayCount}
+              </p>
+              <p className="mt-0.5 text-xs text-[#A0ADB8]">
+                {totalTodayCount === 0
+                  ? "No active habits scheduled for today."
+                  : `${progressPct}% completed.`}
+              </p>
+            </div>
+            <span className="rounded-full bg-[#29D5F2]/10 px-2.5 py-1 text-xs font-semibold text-[#29D5F2]">
+              {progressPct}%
+            </span>
+          </div>
+          <Progress value={progressPct} className="mt-3 h-2" />
+        </CardContent>
+      </Card>
+
+      {/* Subtle Streak Milestone Banner */}
+      {milestoneNotice && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[#34D399]/30 bg-[#34D399]/10 px-4 py-3 text-sm text-[#E2E8F0]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Award className="h-4 w-4 shrink-0 text-[#34D399]" />
+            <p className="truncate">
+              Milestone reached:{" "}
+              <strong className="text-white">{milestoneNotice.days} consecutive days</strong>{" "}
+              for {milestoneNotice.habitName}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMilestoneNotice(null)}
+            aria-label="Dismiss milestone notification"
+            className="rounded p-1 text-[#A0ADB8] hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-2.5 text-sm text-[#EF4444]">
@@ -148,44 +264,61 @@ export function HabitsClient({
         </div>
       )}
 
-      {/* Filter tabs */}
-      <Tabs
-        value={filter}
-        onValueChange={(v) => setFilter(v as "active" | "archived")}
-      >
-        <TabsList>
-          <TabsTrigger value="active">
-            Active ({habits.filter((h) => h.isActive).length})
-          </TabsTrigger>
-          <TabsTrigger value="archived">
-            Archived ({habits.filter((h) => !h.isActive).length})
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      {/* 3. Active / Archived Tabs & Subtle Week Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs
+          value={filter}
+          onValueChange={(v) => setFilter(v as "active" | "archived")}
+        >
+          <TabsList>
+            <TabsTrigger value="active">
+              Active ({activeHabits.length})
+            </TabsTrigger>
+            <TabsTrigger value="archived">
+              Archived ({archivedHabits.length})
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
 
-      {/* Habits list */}
+        <div className="flex items-center gap-1 rounded-lg border border-[#1E2630] bg-[#11151B] p-1">
+          <button
+            type="button"
+            onClick={() => setWeekOffset((prev) => prev - 1)}
+            aria-label="Previous week"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[#A0ADB8] transition-colors hover:bg-[#1E2630] hover:text-[#E2E8F0]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="px-2 text-xs font-medium text-[#E2E8F0]">
+            {weekOffset === 0 ? `This week (${weekLabel})` : weekLabel}
+          </span>
+          <button
+            type="button"
+            disabled={weekOffset === 0}
+            onClick={() => setWeekOffset((prev) => Math.min(0, prev + 1))}
+            aria-label="Next week"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[#A0ADB8] transition-colors hover:bg-[#1E2630] hover:text-[#E2E8F0] disabled:opacity-40 disabled:pointer-events-none"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* 4. Habit Cards */}
       {visibleHabits.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
             <Target className="h-10 w-10 text-[#4A5568]" />
             <p className="mt-3 text-base font-medium text-[#E2E8F0]">
-              {filter === "active"
-                ? "No active habits yet"
-                : "No archived habits"}
+              {filter === "active" ? "No active habits yet" : "No archived habits"}
             </p>
-            <p className="mt-1 text-sm text-[#4A5568]">
+            <p className="mt-1 text-sm text-[#A0ADB8]">
               {filter === "active"
-                ? "Create your first habit to start tracking streaks."
-                : "Archived habits you pause will appear here."}
+                ? "Create your first habit to start building consistency."
+                : "Archived habits can be restored or removed here anytime."}
             </p>
             {filter === "active" && (
-              <Button
-                className="mt-4"
-                onClick={() => {
-                  setEditingHabit(null);
-                  setDialogOpen(true);
-                }}
-              >
+              <Button className="mt-4" onClick={openCreateDialog}>
                 <Plus className="h-4 w-4" />
                 Create Habit
               </Button>
@@ -193,170 +326,88 @@ export function HabitsClient({
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
-          {visibleHabits.map((habit) => {
-            const done = habit.stats.completedToday;
-            const color = habit.color ?? "#29D5F2";
-            const busy = busyId === habit.id;
-
-            return (
-              <Card
-                key={habit.id}
-                className={cn(
-                  "transition-colors",
-                  done && habit.isActive && "border-[#37D99A]/30"
-                )}
-              >
-                <CardContent className="p-4 sm:p-5">
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                    {/* Left: Toggle + Info */}
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
-                      {habit.isActive && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleToggleToday(habit)}
-                          aria-label={`Mark ${habit.name} as ${done ? "incomplete" : "complete"} today`}
-                          className={cn(
-                            "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-all",
-                            done
-                              ? "border-[#37D99A] bg-[#37D99A] text-[#080A0D]"
-                              : "border-[#4A5568] hover:border-[#29D5F2]"
-                          )}
-                        >
-                          {done && <Check className="h-4 w-4 stroke-[3]" />}
-                        </button>
-                      )}
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: color }}
-                          />
-                          <Link
-                            href={`/habits/${habit.id}`}
-                            className="text-base font-semibold text-[#E2E8F0] hover:text-[#29D5F2] transition-colors truncate"
-                          >
-                            {habit.name}
-                          </Link>
-                          <Badge variant="outline" className="text-[11px]">
-                            {formatScheduleDays(habit.scheduleDays)}
-                          </Badge>
-                        </div>
-
-                        {habit.description && (
-                          <p className="mt-1 text-sm text-[#A0ADB8] line-clamp-2">
-                            {habit.description}
-                          </p>
-                        )}
-
-                        {/* Stats row */}
-                        <div className="mt-2.5 flex flex-wrap items-center gap-4 text-xs text-[#A0ADB8]">
-                          <span className="inline-flex items-center gap-1 font-medium text-[#37D99A]">
-                            <Flame className="h-3.5 w-3.5" />
-                            {habit.stats.currentStreak}d current
-                          </span>
-                          <span>Best: {habit.stats.longestStreak}d</span>
-                          <span>30d rate: {habit.stats.completionRate30d}%</span>
-                          <span>{habit.stats.totalCompletions} total</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Right: 7-day strip + actions */}
-                    <div className="flex flex-wrap items-center justify-between gap-4 lg:justify-end">
-                      <div className="flex items-center gap-1.5">
-                        {last7Days.map((dayStr) => {
-                          const dayDone = habit.recentCompletions[dayStr];
-                          const shortDay = format(
-                            parseLocalDateStr(dayStr),
-                            "EEEEE"
-                          );
-                          return (
-                            <div
-                              key={dayStr}
-                              title={`${dayStr}: ${dayDone ? "Completed" : "Not completed"}`}
-                              className="flex flex-col items-center gap-1"
-                            >
-                              <span className="text-[10px] text-[#4A5568]">
-                                {shortDay}
-                              </span>
-                              <span
-                                className={cn(
-                                  "h-6 w-6 rounded-md border flex items-center justify-center text-[10px]",
-                                  dayDone
-                                    ? "border-transparent text-[#080A0D]"
-                                    : "border-[#1E2630] bg-[#11151B]"
-                                )}
-                                style={
-                                  dayDone ? { backgroundColor: color } : undefined
-                                }
-                              >
-                                {dayDone && <Check className="h-3 w-3 stroke-[3]" />}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          disabled={busy}
-                          onClick={() => {
-                            setEditingHabit(habit);
-                            setDialogOpen(true);
-                          }}
-                          title="Edit habit"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          disabled={busy}
-                          onClick={() => handleArchiveToggle(habit)}
-                          title={habit.isActive ? "Archive habit" : "Restore habit"}
-                        >
-                          {habit.isActive ? (
-                            <Archive className="h-4 w-4" />
-                          ) : (
-                            <ArchiveRestore className="h-4 w-4" />
-                          )}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          disabled={busy}
-                          onClick={() => handleDelete(habit)}
-                          title="Delete habit"
-                          className="hover:text-[#EF4444]"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                        <Button asChild variant="ghost" size="icon" title="Details">
-                          <Link href={`/habits/${habit.id}`}>
-                            <ChevronRight className="h-4 w-4" />
-                          </Link>
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {visibleHabits.map((habit) => (
+            <HabitCard
+              key={habit.id}
+              habit={habit}
+              todayStr={todayStr}
+              weekDates={weekDates}
+              busy={busyId === habit.id}
+              onToggleToday={handleToggleToday}
+              onEdit={(target) => {
+                setEditingHabit(target);
+                setDialogOpen(true);
+              }}
+              onPauseToggle={handlePauseToggle}
+              onArchiveToggle={handleArchiveToggle}
+              onRequestDelete={(target) => setDeleteTarget(target)}
+            />
+          ))}
         </div>
       )}
 
+      {/* 5. Create Habit Action */}
+      {filter === "active" && visibleHabits.length > 0 && (
+        <div className="flex justify-center pt-2">
+          <Button variant="outline" onClick={openCreateDialog}>
+            <Plus className="h-4 w-4" />
+            Create Habit
+          </Button>
+        </div>
+      )}
+
+      {/* Create / Edit Modal */}
       <HabitFormDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         habit={editingHabit}
-        onSaved={refreshHabits}
+        todayStr={todayStr}
+        onSaved={() => {
+          void refreshHabits();
+        }}
       />
+
+      {/* Delete Confirmation Modal */}
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Habit</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete{" "}
+              <strong className="text-[#E2E8F0]">
+                {deleteTarget?.name}
+              </strong>
+              ? All check-ins and streak history for this habit will be
+              permanently removed.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+              Delete Habit
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

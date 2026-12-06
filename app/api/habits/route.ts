@@ -4,6 +4,7 @@ import { apiError, handleUnexpectedError, requireApiUserId } from "@/lib/api-uti
 import { CreateHabitSchema } from "@/lib/validations/habit";
 import { getUserTimezone } from "@/lib/productivity/dates";
 import { getHabitsWithStats, getHabitDetail } from "@/lib/productivity/habits";
+import { DEFAULT_HABIT_COLOR } from "@/lib/productivity/habit-colors";
 
 export async function GET(request: Request) {
   try {
@@ -39,10 +40,21 @@ export async function POST(request: Request) {
       );
     }
 
-    const { name, description, color, icon, scheduleDays } = parsed.data;
+    const {
+      name,
+      description,
+      color,
+      icon,
+      scheduleDays,
+      reminderEnabled,
+      reminderTime,
+    } = parsed.data;
+
     const normalizedDays = scheduleDays.includes(-1)
       ? [-1]
       : [...new Set(scheduleDays)].sort((a, b) => a - b);
+
+    const effectiveReminderEnabled = Boolean(reminderEnabled && reminderTime);
 
     const created = await db.$transaction(async (tx) => {
       return tx.habit.create({
@@ -50,9 +62,12 @@ export async function POST(request: Request) {
           userId,
           name,
           description: description ?? null,
-          color: color ?? "#29D5F2",
+          color: color ?? DEFAULT_HABIT_COLOR,
           icon: icon ?? "Target",
           isActive: true,
+          isPaused: false,
+          reminderEnabled: effectiveReminderEnabled,
+          reminderTime: effectiveReminderEnabled ? reminderTime ?? null : null,
           schedules: {
             create: normalizedDays.map((dayOfWeek) => ({ dayOfWeek })),
           },

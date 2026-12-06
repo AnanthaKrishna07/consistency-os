@@ -108,3 +108,20 @@ export function listDateStrRange(fromStr: string, toStr: string): string[] {
   }
   return result;
 }
+
+/**
+ * Return the 7 local YYYY-MM-DD dates (Monday .. Sunday) for the week at
+ * `weekOffset` relative to `todayStr`'s week (0 = current week, -1 = last week).
+ */
+export function getWeekDatesFromOffset(
+  todayStr: string,
+  weekOffset = 0
+): string[] {
+  const anchor = parseLocalDateStr(todayStr);
+  const day = anchor.getDay(); // 0 = Sun, 1 = Mon .. 6 = Sat
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const monday = addDays(anchor, diffToMonday + weekOffset * 7);
+  return Array.from({ length: 7 }, (_, idx) =>
+    format(addDays(monday, idx), "yyyy-MM-dd")
+  );
+}

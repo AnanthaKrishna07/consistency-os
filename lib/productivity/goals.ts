@@ -7,7 +7,10 @@ import {
   getLocalTodayStr,
   storageDateToLocalDateStr,
 } from "@/lib/productivity/dates";
-import { calculateHabitStreaks } from "@/lib/productivity/streaks";
+import {
+  calculateHabitStreaks,
+  normalizePausedRanges,
+} from "@/lib/productivity/streaks";
 import type { GoalDTO, GoalLinkedHabitDTO } from "@/types/productivity";
 
 /**
@@ -41,6 +44,7 @@ export async function getGoalsWithProgress(
     const linkedHabits: GoalLinkedHabitDTO[] = goal.goalHabits.map(
       ({ habit }) => {
         const scheduleDays = habit.schedules.map((s) => s.dayOfWeek);
+        const pausedRanges = normalizePausedRanges(habit.pausedRanges);
         const completedDateStrs = habit.completions.map((c) =>
           storageDateToLocalDateStr(c.completedOn, timezone)
         );
@@ -48,6 +52,8 @@ export async function getGoalsWithProgress(
           scheduleDays,
           completedDateStrs,
           todayStr,
+          pausedRanges,
+          isPaused: habit.isPaused,
         });
 
         return {
