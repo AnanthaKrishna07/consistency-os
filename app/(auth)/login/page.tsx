@@ -49,7 +49,7 @@ export default function LoginPage() {
     <Card>
       <CardHeader className="space-y-1 pb-4">
         <CardTitle className="text-xl">Welcome back</CardTitle>
-        <CardDescription>Sign in to your CONSISTENCY OS account</CardDescription>
+        <CardDescription>Darmu🤍</CardDescription>
       </CardHeader>
 
       <form onSubmit={handleSubmit(onSubmit)}>
