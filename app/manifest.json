@@ -1,7 +1,7 @@
 {
-  "name": "CONSISTENCY OS",
-  "short_name": "CONSISTENCY",
-  "description": "Your personal life management system. Track habits, goals, schedule, and finances in one place.",
+  "name": "Exacta",
+  "short_name": "Exacta",
+  "description": "Be consistent. Track habits, goals, schedule, and finances in one place.",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",

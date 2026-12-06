@@ -10,16 +10,16 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: {
-    default: "CONSISTENCY OS",
-    template: "%s | CONSISTENCY OS",
+    default: "Exacta",
+    template: "%s | Exacta",
   },
   description:
-    "Your personal life management system. Track habits, goals, schedule, and finances in one place.",
+    "Be consistent. Your personal life management system — track habits, goals, schedule, and finances in one place.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "CONSISTENCY",
+    title: "Exacta",
   },
   formatDetection: {
     telephone: false,

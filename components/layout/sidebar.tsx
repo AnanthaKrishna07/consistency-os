@@ -4,6 +4,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import { NavItem, type NavIconName } from "./nav-item";
 import { SignOutButton } from "./sign-out-button";
+import { ExactaLogo } from "@/components/brand/exacta-logo";
 import type { UserSettings } from "@prisma/client";
 import type { AuthUser } from "@/lib/auth-helpers";
 
@@ -47,15 +48,13 @@ export function Sidebar({ user, settings }: SidebarProps) {
     <aside className="flex h-full w-64 flex-col bg-[#11151B] border-r border-[#1E2630]">
       {/* Logo */}
       <div className="flex items-center gap-2.5 px-4 py-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#29D5F2]/10 border border-[#29D5F2]/20">
-          <span className="text-xs font-black text-[#29D5F2]">CO</span>
-        </div>
+        <ExactaLogo className="h-9 w-9" />
         <div>
-          <p className="text-xs font-black tracking-widest text-[#E2E8F0] leading-none">
-            CONSISTENCY
+          <p className="text-base font-bold tracking-tight text-white leading-none">
+            Exacta
           </p>
-          <p className="text-[10px] tracking-widest text-[#4A5568] leading-none mt-0.5">
-            OS
+          <p className="text-[11px] font-bold text-[#94A3B8] leading-none mt-1">
+            Be consistent.
           </p>
         </div>
       </div>

@@ -11,8 +11,8 @@ export default function OfflinePage() {
       </div>
 
       {/* App name */}
-      <p className="mb-2 text-sm font-semibold tracking-widest text-[#29D5F2] uppercase">
-        CONSISTENCY OS
+      <p className="mb-2 text-sm font-bold tracking-wider text-[#29D5F2]">
+        Exacta
       </p>
 
       {/* Heading */}

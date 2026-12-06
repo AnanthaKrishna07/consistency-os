@@ -85,7 +85,7 @@ export function PwaStatusBanner() {
 
       {waitingWorker && (
         <div className="flex items-center justify-between gap-3 border-b border-[#29D5F2]/30 bg-[#29D5F2]/10 px-4 py-2 text-xs text-[#E2E8F0]">
-          <span>A new version of CONSISTENCY OS is ready.</span>
+          <span>A new version of Exacta is ready.</span>
           <Button size="sm" onClick={handleApplyUpdate} className="h-7 px-2.5 text-xs">
             <RefreshCw className="h-3 w-3" />
             Update
@@ -99,7 +99,7 @@ export function PwaStatusBanner() {
             <Download className="h-4 w-4 shrink-0 text-[#29D5F2]" />
             {canNativeInstall ? (
               <span className="truncate">
-                Install <strong className="text-[#E2E8F0]">CONSISTENCY OS</strong>{" "}
+                Install <strong className="text-[#E2E8F0]">Exacta</strong>{" "}
                 for quick launch &amp; standalone mode.
               </span>
             ) : isIosSafari ? (

@@ -40,7 +40,7 @@ export function ModulesClient({
         <div>
           <h1 className="text-2xl font-bold text-[#E2E8F0]">Modules</h1>
           <p className="mt-1 text-sm text-[#A0ADB8]">
-            Customize which capabilities appear across CONSISTENCY OS.
+            Customize which capabilities appear across Exacta.
           </p>
         </div>
         <SettingsNav />

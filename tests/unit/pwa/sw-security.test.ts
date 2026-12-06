@@ -17,7 +17,7 @@ describe("PWA Manifest & Icons", () => {
       icons: { src: string; sizes: string; purpose?: string }[];
     };
 
-    expect(manifest.name).toBe("CONSISTENCY OS");
+    expect(manifest.name).toBe("Exacta");
     expect(manifest.display).toBe("standalone");
     expect(manifest.start_url).toBe("/dashboard");
     expect(manifest.theme_color).toBe("#080A0D");

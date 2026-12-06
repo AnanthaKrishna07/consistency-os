@@ -13,7 +13,7 @@ test.describe("PWA Manifest, Service Worker, Icons & Offline Page", () => {
       start_url: string;
       icons: { src: string }[];
     };
-    expect(manifest.name).toBe("CONSISTENCY OS");
+    expect(manifest.name).toBe("Exacta");
     expect(manifest.display).toBe("standalone");
     expect(manifest.start_url).toBe("/dashboard");
 

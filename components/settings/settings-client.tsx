@@ -286,7 +286,7 @@ export function SettingsClient({
             Profile
           </CardTitle>
           <CardDescription>
-            Update your display name across CONSISTENCY OS.
+            Update your display name across Exacta.
           </CardDescription>
         </CardHeader>
         <CardContent>

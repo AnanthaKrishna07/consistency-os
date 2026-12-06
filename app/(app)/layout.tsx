@@ -5,6 +5,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 import { PwaStatusBanner } from "@/components/pwa/pwa-status-banner";
+import { ExactaLogo } from "@/components/brand/exacta-logo";
 
 export default async function AppLayout({
   children,
@@ -33,11 +34,9 @@ export default async function AppLayout({
         {/* Compact mobile top header */}
         <header className="flex items-center justify-between border-b border-[#1E2630] bg-[#11151B] px-4 py-2.5 lg:hidden">
           <Link href="/dashboard" className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#29D5F2]/10 border border-[#29D5F2]/20">
-              <span className="text-[11px] font-black text-[#29D5F2]">CO</span>
-            </div>
-            <span className="text-xs font-black tracking-widest text-[#E2E8F0]">
-              CONSISTENCY OS
+            <ExactaLogo className="h-7 w-7" />
+            <span className="text-sm font-bold tracking-tight text-white">
+              Exacta
             </span>
           </Link>
           <SignOutButton />
