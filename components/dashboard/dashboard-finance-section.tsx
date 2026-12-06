@@ -21,7 +21,11 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { currencyLocale, formatCurrency } from "@/lib/finance/decimal";
+import {
+  currencyLocale,
+  formatCompactCurrency,
+  formatCurrency,
+} from "@/lib/finance/decimal";
 import type { DashboardFinanceSummaryDTO } from "@/types/money";
 
 interface DashboardFinanceSectionProps {
@@ -86,7 +90,7 @@ export function DashboardFinanceSection({
             Customize widgets
           </Link>
           <Link
-            href="/money/transactions"
+            href="/money"
             className="inline-flex items-center gap-1 text-xs font-medium text-[#29D5F2] hover:underline"
           >
             Open Money Tracker <ArrowRight className="h-3 w-3" />
@@ -223,7 +227,15 @@ export function DashboardFinanceSection({
                       fontSize={10}
                       tickLine={false}
                     />
-                    <YAxis stroke="#4A5568" fontSize={10} tickLine={false} />
+                    <YAxis
+                      stroke="#4A5568"
+                      fontSize={10}
+                      tickLine={false}
+                      width={52}
+                      tickFormatter={(v) =>
+                        formatCompactCurrency(Number(v ?? 0), currency, locale)
+                      }
+                    />
                     <Tooltip
                       contentStyle={{
                         backgroundColor: "#11151B",

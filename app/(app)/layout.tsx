@@ -23,16 +23,16 @@ export default async function AppLayout({
   const moneyEnabled = settings?.moneyTrackerEnabled ?? false;
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-[#080A0D]">
-      {/* Desktop sidebar — hidden on mobile */}
-      <div className="hidden lg:flex lg:shrink-0">
+    <div className="flex h-dvh w-full max-w-full overflow-hidden bg-[#080A0D]">
+      {/* Desktop & tablet collapsible sidebar — hidden on mobile */}
+      <div className="hidden md:flex md:shrink-0">
         <Sidebar user={user} settings={settings} />
       </div>
 
       {/* Main content area */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex w-full min-w-0 flex-1 flex-col overflow-hidden">
         {/* Compact mobile top header */}
-        <header className="flex items-center justify-between border-b border-[#1E2630] bg-[#11151B] px-4 py-2.5 lg:hidden">
+        <header className="flex items-center justify-between border-b border-[#1E2630] bg-[#11151B] px-4 py-2.5 md:hidden">
           <Link href="/dashboard" className="flex items-center gap-2">
             <ExactaLogo className="h-7 w-7" />
             <span className="text-sm font-bold tracking-tight text-white">
@@ -45,12 +45,12 @@ export default async function AppLayout({
         {/* PWA offline / update / install banner */}
         <PwaStatusBanner />
 
-        <main className="flex-1 overflow-y-auto pb-16 lg:pb-0">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-0">
           {children}
         </main>
       </div>
 
-      {/* Mobile bottom nav — hidden on desktop */}
+      {/* Mobile bottom nav — hidden on tablet & desktop */}
       <MobileNav moneyEnabled={moneyEnabled} />
     </div>
   );

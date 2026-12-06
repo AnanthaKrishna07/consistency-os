@@ -72,11 +72,11 @@ export function PwaStatusBanner() {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="w-full max-w-full space-y-2 overflow-hidden">
       {!isOnline && (
         <div className="flex items-center gap-2.5 border-b border-[#F5A623]/30 bg-[#F5A623]/10 px-4 py-2 text-xs text-[#F5A623]">
           <WifiOff className="h-4 w-4 shrink-0" />
-          <span>
+          <span className="min-w-0 flex-1 break-words">
             You are offline. Financial actions and account changes require an
             active internet connection.
           </span>
@@ -85,8 +85,8 @@ export function PwaStatusBanner() {
 
       {waitingWorker && (
         <div className="flex items-center justify-between gap-3 border-b border-[#29D5F2]/30 bg-[#29D5F2]/10 px-4 py-2 text-xs text-[#E2E8F0]">
-          <span>A new version of Exacta is ready.</span>
-          <Button size="sm" onClick={handleApplyUpdate} className="h-7 px-2.5 text-xs">
+          <span className="min-w-0 flex-1">A new version of Exacta is ready.</span>
+          <Button size="sm" onClick={handleApplyUpdate} className="h-7 shrink-0 px-2.5 text-xs">
             <RefreshCw className="h-3 w-3" />
             Update
           </Button>
@@ -94,16 +94,16 @@ export function PwaStatusBanner() {
       )}
 
       {showInstallBanner && (
-        <div className="flex items-center justify-between gap-3 border-b border-[#1E2630] bg-[#11151B] px-4 py-2 text-xs text-[#A0ADB8]">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex w-full items-center justify-between gap-2 border-b border-[#1E2630] bg-[#11151B] px-4 py-2 text-xs text-[#A0ADB8]">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Download className="h-4 w-4 shrink-0 text-[#29D5F2]" />
             {canNativeInstall ? (
-              <span className="truncate">
+              <span className="min-w-0 flex-1 truncate">
                 Install <strong className="text-[#E2E8F0]">Exacta</strong>{" "}
                 for quick launch &amp; standalone mode.
               </span>
             ) : isIosSafari ? (
-              <span>
+              <span className="min-w-0 flex-1 break-words leading-snug">
                 Install on iOS: tap <strong className="text-[#E2E8F0]">Share</strong>{" "}
                 then <strong className="text-[#E2E8F0]">Add to Home Screen</strong>.
               </span>

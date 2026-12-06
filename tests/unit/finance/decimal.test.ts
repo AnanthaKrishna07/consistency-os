@@ -20,6 +20,9 @@ import {
   isNegative,
   isZero,
   clampMin,
+  formatCurrency,
+  formatCompactCurrency,
+  currencyLocale,
 } from "@/lib/finance/decimal";
 
 // ============================================================
@@ -235,5 +238,33 @@ describe("Parse and serialise round-trip", () => {
     const serialised = serializeDecimal(original);
     const parsed = parseDecimal(serialised);
     expect(parsed.equals(original)).toBe(true);
+  });
+});
+
+// ============================================================
+// CURRENCY FORMATTING (INR & MULTI-CURRENCY)
+// ============================================================
+
+describe("Currency formatting (INR default & Indian numbering)", () => {
+  it("formats INR by default using Indian numbering system (en-IN)", () => {
+    expect(formatCurrency("5000")).toBe("₹5,000.00");
+    expect(formatCurrency("150000")).toBe("₹1,50,000.00");
+    expect(formatCurrency("10000000")).toBe("₹1,00,00,000.00");
+  });
+
+  it("maps currency codes to appropriate locales", () => {
+    expect(currencyLocale("INR")).toBe("en-IN");
+    expect(currencyLocale("USD")).toBe("en-US");
+    expect(currencyLocale("EUR")).toBe("en-DE");
+    expect(currencyLocale("UNKNOWN")).toBe("en-IN");
+  });
+
+  it("preserves user-configured non-INR currencies cleanly", () => {
+    expect(formatCurrency("1234.5", "USD")).toBe("$1,234.50");
+  });
+
+  it("formats compact currency values without throwing", () => {
+    expect(formatCompactCurrency("150000", "INR", "en-IN")).toContain("₹");
+    expect(formatCompactCurrency("1500", "USD", "en-US")).toContain("$");
   });
 });

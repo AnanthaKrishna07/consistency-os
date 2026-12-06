@@ -133,11 +133,12 @@ export function parseDecimal(value: string): Decimal {
 export function formatCurrency(
   amount: string | number | Decimal | Prisma.Decimal,
   currency: string = "INR",
-  locale: string = "en-IN"
+  locale?: string
 ): string {
   // Convert to number only for Intl.NumberFormat — arithmetic is already done
   const numericValue = toDecimal(amount).toNumber();
-  return new Intl.NumberFormat(locale, {
+  const resolvedLocale = locale ?? currencyLocale(currency);
+  return new Intl.NumberFormat(resolvedLocale, {
     style: "currency",
     currency,
     minimumFractionDigits: 2,
@@ -146,8 +147,26 @@ export function formatCurrency(
 }
 
 /**
+ * Format a compact currency label for chart axes (e.g. "₹12K" or "$1.5K").
+ */
+export function formatCompactCurrency(
+  amount: string | number | Decimal | Prisma.Decimal,
+  currency: string = "INR",
+  locale?: string
+): string {
+  const numericValue = toDecimal(amount).toNumber();
+  const resolvedLocale = locale ?? currencyLocale(currency);
+  return new Intl.NumberFormat(resolvedLocale, {
+    style: "currency",
+    currency,
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(numericValue);
+}
+
+/**
  * Map an ISO 4217 currency code to the best Intl locale for formatting.
- * Extend this map as new currencies are supported.
+ * Defaults to "en-IN" so Indian Rupee formatting works seamlessly out of the box.
  */
 export function currencyLocale(currency: string): string {
   const localeMap: Record<string, string> = {
@@ -161,7 +180,7 @@ export function currencyLocale(currency: string): string {
     SGD: "en-SG",
     AED: "ar-AE",
   };
-  return localeMap[currency] ?? "en-US";
+  return localeMap[currency] ?? "en-IN";
 }
 
 // ============================================================

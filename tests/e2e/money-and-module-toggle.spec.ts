@@ -11,6 +11,7 @@ async function signInAsSeedUser(page: Page) {
 test.describe("Money Tracker & Non-Destructive Module Toggle", () => {
   test("renders Money Tracker views and enforces server-side module gating", async ({
     page,
+    isMobile,
   }) => {
     await signInAsSeedUser(page);
 
@@ -31,7 +32,19 @@ test.describe("Money Tracker & Non-Destructive Module Toggle", () => {
         toggle.click(),
       ]);
       await expect(toggle).toHaveAttribute("data-state", "checked");
-      await expect(page.locator('a[href="/money/transactions"]')).toHaveCount(2);
+      await expect(page.locator('a[href="/money"]')).toHaveCount(1);
+    }
+
+    if (isMobile) {
+      const navLabels = await page
+        .locator('nav[aria-label="Mobile navigation"] a')
+        .allInnerTexts();
+      expect(navLabels).toEqual(["Home", "Habit", "Money", "Goal", "Settings"]);
+    } else {
+      await expect(page.getByText("Money Management")).toBeVisible();
+      await expect(
+        page.locator('aside a[href="/money/transactions"]')
+      ).toHaveCount(1);
     }
 
     const moneyRoutes: { path: string; heading: string }[] = [
@@ -62,7 +75,16 @@ test.describe("Money Tracker & Non-Destructive Module Toggle", () => {
       toggle.click(),
     ]);
     await expect(toggle).toHaveAttribute("data-state", "unchecked");
+    await expect(page.locator('a[href="/money"]')).toHaveCount(0);
     await expect(page.locator('a[href="/money/transactions"]')).toHaveCount(0);
+    await page.waitForLoadState("networkidle");
+
+    if (isMobile) {
+      const navLabels = await page
+        .locator('nav[aria-label="Mobile navigation"] a')
+        .allInnerTexts();
+      expect(navLabels).toEqual(["Home", "Habit", "Goal", "Settings"]);
+    }
 
     await page.goto("/money/transactions");
     await expect(page).toHaveURL(/\/settings\/modules\?from=money/);
@@ -78,7 +100,8 @@ test.describe("Money Tracker & Non-Destructive Module Toggle", () => {
       toggle.click(),
     ]);
     await expect(toggle).toHaveAttribute("data-state", "checked");
-    await expect(page.locator('a[href="/money/transactions"]')).toHaveCount(2);
+    await expect(page.locator('a[href="/money"]')).toHaveCount(1);
+    await page.waitForLoadState("networkidle");
 
     await page.goto("/money/transactions");
     await expect(

@@ -273,7 +273,7 @@ export function DashboardClient({
       {/* Main Grid: Today's Habits + 7-Day Consistency Chart */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Today's Habits checklist */}
-        <Card className="lg:col-span-5">
+        <Card className="min-w-0 lg:col-span-5">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
               <CardTitle className="text-base">Today&apos;s Habits</CardTitle>
@@ -367,7 +367,7 @@ export function DashboardClient({
         </Card>
 
         {/* 7-Day Consistency Chart */}
-        <Card className="lg:col-span-7">
+        <Card className="min-w-0 lg:col-span-7">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
               <CardTitle className="text-base">7-Day Consistency</CardTitle>
@@ -391,7 +391,7 @@ export function DashboardClient({
       {/* Bottom Grid: Today's Schedule + Active Goals + Today's Journal */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Today's Schedule */}
-        <Card>
+        <Card className="min-w-0">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <CardTitle className="text-base">Today&apos;s Schedule</CardTitle>
             <Link

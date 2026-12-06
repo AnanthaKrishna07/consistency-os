@@ -26,7 +26,11 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MoneyNav } from "./money-nav";
-import { currencyLocale, formatCurrency } from "@/lib/finance/decimal";
+import {
+  currencyLocale,
+  formatCompactCurrency,
+  formatCurrency,
+} from "@/lib/finance/decimal";
 import { shiftDateStr } from "@/lib/productivity/dates";
 import type { FinancialAnalyticsDTO } from "@/types/money";
 
@@ -317,7 +321,15 @@ export function MoneyAnalyticsClient({
                       fontSize={11}
                       tickLine={false}
                     />
-                    <YAxis stroke="#4A5568" fontSize={11} tickLine={false} />
+                    <YAxis
+                      stroke="#4A5568"
+                      fontSize={11}
+                      tickLine={false}
+                      width={56}
+                      tickFormatter={(v) =>
+                        formatCompactCurrency(Number(v ?? 0), currency, locale)
+                      }
+                    />
                     <Tooltip
                       contentStyle={{
                         backgroundColor: "#11151B",
@@ -381,7 +393,15 @@ export function MoneyAnalyticsClient({
                       fontSize={11}
                       tickLine={false}
                     />
-                    <YAxis stroke="#4A5568" fontSize={11} tickLine={false} />
+                    <YAxis
+                      stroke="#4A5568"
+                      fontSize={11}
+                      tickLine={false}
+                      width={56}
+                      tickFormatter={(v) =>
+                        formatCompactCurrency(Number(v ?? 0), currency, locale)
+                      }
+                    />
                     <Tooltip
                       contentStyle={{
                         backgroundColor: "#11151B",
@@ -438,7 +458,18 @@ export function MoneyAnalyticsClient({
                           stroke="#1E2630"
                           horizontal={false}
                         />
-                        <XAxis type="number" stroke="#4A5568" fontSize={11} />
+                        <XAxis
+                          type="number"
+                          stroke="#4A5568"
+                          fontSize={11}
+                          tickFormatter={(v) =>
+                            formatCompactCurrency(
+                              Number(v ?? 0),
+                              currency,
+                              locale
+                            )
+                          }
+                        />
                         <YAxis
                           type="category"
                           dataKey="categoryName"

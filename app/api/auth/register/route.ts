@@ -50,9 +50,9 @@ export async function POST(request: Request) {
       await tx.userSettings.create({
         data: {
           userId: newUser.id,
-          timezone: "UTC",
+          timezone: "Asia/Kolkata",
           moneyTrackerEnabled: false,
-          currency: "USD",
+          currency: "INR",
         },
       });
 

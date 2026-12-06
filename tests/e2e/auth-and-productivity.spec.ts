@@ -22,6 +22,7 @@ test.describe("Auth & Productivity Module", () => {
   test("signs in and navigates all Productivity views cleanly", async ({
     page,
     isMobile,
+    browserName,
   }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
@@ -34,9 +35,29 @@ test.describe("Auth & Productivity Module", () => {
 
     if (isMobile) {
       await expect(page.locator("header")).toBeVisible();
-      await expect(page.locator("nav").last()).toBeVisible();
+      const mobileNav = page.locator('nav[aria-label="Mobile navigation"]');
+      await expect(mobileNav).toBeVisible();
+      await expect(mobileNav.getByText("Journal")).toHaveCount(0);
     } else {
-      await expect(page.locator("aside")).toBeVisible();
+      const aside = page.locator("aside");
+      await expect(aside).toBeVisible();
+      await expect(aside.getByText("Daily Activities")).toBeVisible();
+      await expect(aside.getByText("Goals & Progress")).toBeVisible();
+      await expect(aside.getByText("Account")).toBeVisible();
+
+      // Verify sidebar collapse and expand behavior
+      const collapseBtn = aside.getByRole("button", {
+        name: "Collapse sidebar",
+      });
+      await expect(collapseBtn).toBeVisible();
+      await collapseBtn.click();
+      await expect(
+        aside.getByRole("button", { name: "Expand sidebar" })
+      ).toBeVisible();
+      await aside.getByRole("button", { name: "Expand sidebar" }).click();
+      await expect(
+        aside.getByRole("button", { name: "Collapse sidebar" })
+      ).toBeVisible();
     }
 
     const routes: { path: string; heading: string }[] = [
@@ -53,6 +74,20 @@ test.describe("Auth & Productivity Module", () => {
       await expect(
         page.getByRole("heading", { name: route.heading })
       ).toBeVisible();
+
+      const overflowMetrics = await page.evaluate(() => {
+        const main = document.querySelector("main");
+        return {
+          docOverflow:
+            document.documentElement.scrollWidth >
+            document.documentElement.clientWidth,
+          mainOverflow: main ? main.scrollWidth > main.clientWidth : false,
+        };
+      });
+      expect(overflowMetrics.mainOverflow).toBe(false);
+      if (browserName !== "webkit") {
+        expect(overflowMetrics.docOverflow).toBe(false);
+      }
     }
 
     expect(errors).toEqual([]);
