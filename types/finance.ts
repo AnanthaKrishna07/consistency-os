@@ -42,6 +42,8 @@ export interface TransactionSummary {
 export interface CategoryBreakdown {
   categoryId: string;
   categoryName: string;
+  categoryIcon?: string;
+  categoryColor?: string;
   transactionType: "INCOME" | "EXPENSE";
   total: Prisma.Decimal;
   /**
@@ -60,8 +62,13 @@ export interface CategoryBreakdown {
 export interface BudgetUtilisation {
   budgetId: string;
   period: string;
+  name: string | null;
+  startDate: string;
+  endDate: string;
   categoryId: string | null;
   categoryName: string | null;
+  categoryIcon?: string | null;
+  categoryColor?: string | null;
   limitAmount: Prisma.Decimal;
   spent: Prisma.Decimal;
   remaining: Prisma.Decimal;

@@ -5,7 +5,9 @@ import { requireAuth } from "@/lib/auth-helpers";
 import { db } from "@/lib/db";
 import {
   getFilteredTransactions,
+  getSerializedBudgets,
   getSerializedFinancialAnalytics,
+  getSerializedSavingsGoals,
 } from "@/lib/finance/queries";
 import { ReportsClient } from "@/components/money/reports-client";
 
@@ -24,10 +26,11 @@ export default async function ReportsPage() {
   const currency = settings?.currency ?? "INR";
   const timezone = settings?.timezone ?? "Asia/Kolkata";
   const nowZoned = toZonedTime(new Date(), timezone);
+  const currentPeriod = format(nowZoned, "yyyy-MM");
   const monthStartStr = format(startOfMonth(nowZoned), "yyyy-MM-dd");
   const monthEndStr = format(endOfMonth(nowZoned), "yyyy-MM-dd");
 
-  const [initialAnalytics, txPage] = await Promise.all([
+  const [initialAnalytics, txPage, budgets, savingsGoals] = await Promise.all([
     getSerializedFinancialAnalytics(user.id, timezone, {
       fromDate: monthStartStr,
       toDate: monthEndStr,
@@ -39,6 +42,8 @@ export default async function ReportsPage() {
       page: 1,
       limit: 50,
     }),
+    getSerializedBudgets(user.id, currentPeriod, timezone),
+    getSerializedSavingsGoals(user.id),
   ]);
 
   return (
@@ -46,6 +51,8 @@ export default async function ReportsPage() {
       initialAnalytics={initialAnalytics}
       initialTransactions={txPage.transactions}
       initialTotalCount={txPage.pagination.total}
+      budgets={budgets}
+      savingsGoals={savingsGoals}
       monthStartStr={monthStartStr}
       monthEndStr={monthEndStr}
       currency={currency}

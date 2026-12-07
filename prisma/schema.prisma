@@ -368,6 +368,8 @@ model FinancialCategory {
 
   name       String
   type       TransactionType
+  icon       String?
+  color      String?
   isDefault  Boolean @default(false)
   isArchived Boolean @default(false)
 
@@ -395,6 +397,13 @@ model Budget {
 
   /// Budget period in YYYY-MM format, e.g. "2026-11"
   period String
+
+  /// Optional friendly name (e.g., "Monthly Budget")
+  name String?
+
+  /// Optional explicit start/end dates within the period
+  startDate DateTime?
+  endDate   DateTime?
 
   /// null = overall monthly budget (not tied to a specific category)
   categoryId String?

@@ -4,29 +4,19 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { addMonths, format, subMonths } from "date-fns";
 import {
-  Plus,
-  ChevronLeft,
-  ChevronRight,
-  Wallet,
   AlertTriangle,
   CheckCircle2,
-  Pencil,
-  Trash2,
+  ChevronLeft,
+  ChevronRight,
   Loader2,
+  Pencil,
+  Plus,
+  Trash2,
 } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -36,11 +26,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { MoneyNav } from "./money-nav";
+import { CategoryIcon } from "./category-badge";
+import { MonthlyBudgetCard } from "./monthly-budget-card";
+import { BudgetFormDialog } from "./budget-form-dialog";
 import { currencyLocale, formatCurrency } from "@/lib/finance/decimal";
 import type { BudgetDTO, CategoryDTO } from "@/types/money";
 
 interface BudgetsClientProps {
   initialPeriod: string;
+  todayStr: string;
   initialBudgets: BudgetDTO[];
   expenseCategories: CategoryDTO[];
   defaultThreshold: number;
@@ -55,12 +49,14 @@ function formatPeriodLabel(period: string): string {
 function shiftPeriod(period: string, deltaMonths: number): string {
   const [y, m] = period.split("-").map(Number);
   const dt = new Date(y, m - 1, 1);
-  const shifted = deltaMonths >= 0 ? addMonths(dt, deltaMonths) : subMonths(dt, -deltaMonths);
+  const shifted =
+    deltaMonths >= 0 ? addMonths(dt, deltaMonths) : subMonths(dt, -deltaMonths);
   return format(shifted, "yyyy-MM");
 }
 
 export function BudgetsClient({
   initialPeriod,
+  todayStr,
   initialBudgets,
   expenseCategories,
   defaultThreshold,
@@ -74,15 +70,9 @@ export function BudgetsClient({
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<BudgetDTO | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BudgetDTO | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  // Form state
-  const [categoryId, setCategoryId] = useState<string>("OVERALL");
-  const [limitAmount, setLimitAmount] = useState("");
-  const [warningThreshold, setWarningThreshold] = useState("");
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
 
   async function loadPeriod(targetPeriod: string) {
     setPeriod(targetPeriod);
@@ -96,108 +86,29 @@ export function BudgetsClient({
       const data = (await res.json()) as { budgets: BudgetDTO[] };
       setBudgets(data.budgets);
     } catch {
-      setErrorMsg("Failed to load budgets for selected month.");
+      setErrorMsg("Could not load budgets for that month.");
     } finally {
       setLoading(false);
     }
   }
 
-  function openCreate() {
-    setEditingBudget(null);
-    const hasOverall = budgets.some((b) => b.categoryId === null);
-    setCategoryId(hasOverall ? (expenseCategories[0]?.id ?? "OVERALL") : "OVERALL");
-    setLimitAmount("");
-    setWarningThreshold("");
-    setFormError(null);
-    setDialogOpen(true);
-  }
-
-  function openEdit(budget: BudgetDTO) {
-    setEditingBudget(budget);
-    setCategoryId(budget.categoryId ?? "OVERALL");
-    setLimitAmount(budget.limitAmount);
-    setWarningThreshold(String(budget.warningThreshold));
-    setFormError(null);
-    setDialogOpen(true);
-  }
-
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    setFormError(null);
-
-    const amt = limitAmount.trim();
-    if (!/^\d+(\.\d{1,2})?$/.test(amt) || parseFloat(amt) <= 0) {
-      setFormError("Enter a valid positive budget limit.");
-      return;
-    }
-
-    let parsedThreshold: number | null = null;
-    if (warningThreshold.trim() !== "") {
-      const num = Number(warningThreshold);
-      if (!Number.isInteger(num) || num < 0 || num > 100) {
-        setFormError("Warning threshold must be an integer from 0 to 100.");
-        return;
-      }
-      parsedThreshold = num;
-    }
-
-    setSubmitting(true);
-    try {
-      const url = editingBudget
-        ? `/api/money/budgets/${editingBudget.budgetId}`
-        : "/api/money/budgets";
-      const method = editingBudget ? "PATCH" : "POST";
-
-      const payload = editingBudget
-        ? { limitAmount: amt, warningThreshold: parsedThreshold }
-        : {
-            period,
-            categoryId: categoryId === "OVERALL" ? null : categoryId,
-            limitAmount: amt,
-            warningThreshold: parsedThreshold,
-          };
-
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify(payload),
-      });
-
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) {
-        setFormError(data.error ?? "Failed to save budget.");
-        return;
-      }
-
-      setDialogOpen(false);
-      await loadPeriod(period);
-      router.refresh();
-    } catch {
-      setFormError("Network error while saving budget.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleDelete(budget: BudgetDTO) {
-    const label = budget.categoryName ?? "Overall Monthly Budget";
-    if (!window.confirm(`Delete budget "${label}" for ${period}?`)) return;
-
-    setBusyId(budget.budgetId);
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/money/budgets/${budget.budgetId}`, {
+      const res = await fetch(`/api/money/budgets/${deleteTarget.budgetId}`, {
         method: "DELETE",
         cache: "no-store",
       });
       if (!res.ok) throw new Error("Failed");
+      setDeleteTarget(null);
       await loadPeriod(period);
       router.refresh();
     } catch {
       setErrorMsg("Could not delete budget.");
     } finally {
-      setBusyId(null);
+      setDeleting(false);
     }
   }
 
@@ -209,7 +120,15 @@ export function BudgetsClient({
       return (
         <Badge variant="destructive" className="gap-1">
           <AlertTriangle className="h-3 w-3" />
-          Overspent ({b.utilisation.toFixed(0)}%)
+          Budget exceeded ({Math.round(b.utilisation)}%)
+        </Badge>
+      );
+    }
+    if (b.utilisation >= 95) {
+      return (
+        <Badge variant="warning" className="gap-1">
+          <AlertTriangle className="h-3 w-3" />
+          Budget almost used ({Math.round(b.utilisation)}%)
         </Badge>
       );
     }
@@ -217,37 +136,47 @@ export function BudgetsClient({
       return (
         <Badge variant="warning" className="gap-1">
           <AlertTriangle className="h-3 w-3" />
-          Near Limit ({b.utilisation.toFixed(0)}%)
+          Approaching budget ({Math.round(b.utilisation)}%)
         </Badge>
       );
     }
     return (
       <Badge variant="success" className="gap-1">
         <CheckCircle2 className="h-3 w-3" />
-        On Track ({b.utilisation.toFixed(0)}%)
+        On track ({Math.round(b.utilisation)}%)
       </Badge>
     );
   }
 
   function renderIndicatorClass(b: BudgetDTO): string {
-    if (b.isOverspent) return "bg-[#EF4444]";
-    if (b.isWarning) return "bg-[#F5A623]";
-    return "bg-[#37D99A]";
+    if (b.isOverspent) return "bg-[#F08080]";
+    if (b.isWarning) return "bg-[#FBBF24]";
+    return "bg-[#55D99A]";
   }
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+    <div className="mx-auto max-w-6xl space-y-6 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-12">
+      {/* Header */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[#E2E8F0]">Budgets</h1>
-          <p className="mt-1 text-sm text-[#A0ADB8]">
-            Set monthly spending limits and monitor threshold alerts.
+          <h1 className="text-2xl font-bold tracking-tight text-[#E7EDF8]">
+            Budgets
+          </h1>
+          <p className="mt-1 text-sm text-[#9AA8BE]">
+            Set a simple monthly limit and see how much you can still spend.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <MoneyNav />
-          <Button onClick={openCreate}>
+          <Button
+            type="button"
+            onClick={() => {
+              setEditingBudget(null);
+              setDialogOpen(true);
+            }}
+            className="bg-[#A9C9FF] text-[#05060B] hover:bg-[#80ABF5] font-semibold"
+          >
             <Plus className="h-4 w-4" />
             Add Budget
           </Button>
@@ -255,196 +184,198 @@ export function BudgetsClient({
       </div>
 
       {/* Period Picker */}
-      <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="icon"
-              disabled={loading}
-              onClick={() => void loadPeriod(shiftPeriod(period, -1))}
-              aria-label="Previous month"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <span className="min-w-[140px] text-center text-sm font-semibold text-[#E2E8F0]">
-              {formatPeriodLabel(period)}
-            </span>
-            <Button
-              variant="outline"
-              size="icon"
-              disabled={loading}
-              onClick={() => void loadPeriod(shiftPeriod(period, 1))}
-              aria-label="Next month"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#26344A] bg-[#0A101C] px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={loading}
+            onClick={() => void loadPeriod(shiftPeriod(period, -1))}
+            aria-label="Previous month"
+            className="h-8 w-8 text-[#9AA8BE] hover:bg-[#142033] hover:text-[#E7EDF8]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <span className="min-w-[140px] text-center text-sm font-semibold text-[#E7EDF8]">
+            {formatPeriodLabel(period)}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={loading}
+            onClick={() => void loadPeriod(shiftPeriod(period, 1))}
+            aria-label="Next month"
+            className="h-8 w-8 text-[#9AA8BE] hover:bg-[#142033] hover:text-[#E7EDF8]"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
 
-          <Input
-            type="month"
-            value={period}
-            onChange={(e) => {
-              if (e.target.value) void loadPeriod(e.target.value);
-            }}
-            className="w-auto"
-            aria-label="Jump to month"
-          />
-        </CardContent>
-      </Card>
+        <Input
+          type="month"
+          value={period}
+          onChange={(e) => {
+            if (e.target.value) void loadPeriod(e.target.value);
+          }}
+          className="w-auto border-[#26344A] bg-[#142033]"
+          aria-label="Jump to month"
+        />
+      </div>
 
       {errorMsg && (
-        <div className="rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-4 py-2.5 text-sm text-[#EF4444]">
+        <div className="rounded-xl border border-[#F08080]/40 bg-[#F08080]/10 px-4 py-2.5 text-sm text-[#F08080]">
           {errorMsg}
         </div>
       )}
 
       {loading ? (
         <div className="space-y-4">
-          <div className="h-32 animate-pulse rounded-xl border border-[#1E2630] bg-[#151B23]" />
-          <div className="h-32 animate-pulse rounded-xl border border-[#1E2630] bg-[#151B23]" />
+          <div className="h-44 animate-pulse rounded-2xl border border-[#26344A] bg-[#142033]/50" />
+          <div className="h-28 animate-pulse rounded-2xl border border-[#26344A] bg-[#142033]/50" />
         </div>
-      ) : budgets.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-            <Wallet className="h-10 w-10 text-[#4A5568]" />
-            <p className="mt-3 text-base font-medium text-[#E2E8F0]">
-              No budgets set for {formatPeriodLabel(period)}
-            </p>
-            <p className="mt-1 text-sm text-[#4A5568]">
-              Create an overall monthly budget or category-specific spending caps.
-            </p>
-            <Button className="mt-4" onClick={openCreate}>
-              <Plus className="h-4 w-4" />
-              Create First Budget
-            </Button>
-          </CardContent>
-        </Card>
       ) : (
         <div className="space-y-6">
-          {/* Overall Budget Card */}
-          {overallBudget && (
-            <Card className="border-[#29D5F2]/30">
-              <CardHeader className="flex flex-row items-start justify-between gap-4 pb-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <CardTitle className="text-lg">
-                      Overall Monthly Budget
-                    </CardTitle>
-                    {renderStatusBadge(overallBudget)}
-                  </div>
-                  <p className="mt-1 text-xs text-[#4A5568]">
-                    Warning threshold: {overallBudget.warningThreshold}%
-                  </p>
-                </div>
+          {/* A. Prominent Blue-Gradient Overall Monthly Budget */}
+          <div className="space-y-2">
+            <MonthlyBudgetCard
+              budget={overallBudget}
+              todayStr={todayStr}
+              currency={currency}
+              onEditBudget={(b) => {
+                setEditingBudget(b);
+                setDialogOpen(true);
+              }}
+              onCreateBudget={() => {
+                setEditingBudget(null);
+                setDialogOpen(true);
+              }}
+            />
+            {overallBudget && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(overallBudget)}
+                  className="inline-flex items-center gap-1 text-xs text-[#9AA8BE] hover:text-[#F08080]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove monthly budget
+                </button>
+              </div>
+            )}
+          </div>
 
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => openEdit(overallBudget)}
-                    title="Edit"
+          {/* B. Optional Category Budgets */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-[#E7EDF8]">
+                  Category Spending Limits
+                </h2>
+                <p className="text-xs text-[#9AA8BE]">
+                  Optional limits for specific categories like Food or Shopping.
+                </p>
+              </div>
+              {overallBudget && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEditingBudget(null);
+                    setDialogOpen(true);
+                  }}
+                  className="border-[#26344A] bg-[#142033]"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Limit
+                </Button>
+              )}
+            </div>
+
+            {categoryBudgets.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBudget(null);
+                  setDialogOpen(true);
+                }}
+                className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[#26344A] bg-[#0A101C] p-8 text-center transition-colors hover:border-[#80ABF5]"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#142033] text-[#A9C9FF]">
+                  <Plus className="h-5 w-5" />
+                </span>
+                <span className="text-sm font-medium text-[#E7EDF8]">
+                  Add an optional category limit
+                </span>
+                <span className="text-xs text-[#9AA8BE]">
+                  For example: Food ₹5,000 or Transport ₹2,000
+                </span>
+              </button>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {categoryBudgets.map((b) => (
+                  <div
+                    key={b.budgetId}
+                    className="rounded-2xl border border-[#26344A] bg-[#142033] p-4 space-y-3"
                   >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    disabled={busyId === overallBudget.budgetId}
-                    onClick={() => void handleDelete(overallBudget)}
-                    title="Delete"
-                    className="hover:text-[#EF4444]"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </CardHeader>
-
-              <CardContent className="space-y-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div>
-                    <span className="text-2xl font-bold text-[#E2E8F0]">
-                      {formatCurrency(overallBudget.spent, currency, locale)}
-                    </span>
-                    <span className="ml-2 text-sm text-[#4A5568]">
-                      of{" "}
-                      {formatCurrency(overallBudget.limitAmount, currency, locale)}
-                    </span>
-                  </div>
-                  <span
-                    className={`text-sm font-medium ${
-                      overallBudget.isOverspent
-                        ? "text-[#EF4444]"
-                        : "text-[#37D99A]"
-                    }`}
-                  >
-                    {overallBudget.isOverspent
-                      ? `Over by ${formatCurrency(overallBudget.remaining.replace("-", ""), currency, locale)}`
-                      : `${formatCurrency(overallBudget.remaining, currency, locale)} remaining`}
-                  </span>
-                </div>
-
-                <Progress
-                  value={Math.min(100, overallBudget.utilisation)}
-                  className="h-2.5"
-                  indicatorClassName={renderIndicatorClass(overallBudget)}
-                />
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Category Budgets Grid */}
-          {categoryBudgets.length > 0 && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {categoryBudgets.map((b) => (
-                <Card key={b.budgetId}>
-                  <CardHeader className="flex flex-row items-start justify-between gap-2 pb-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <CardTitle className="text-base">
-                          {b.categoryName}
-                        </CardTitle>
-                        {renderStatusBadge(b)}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <CategoryIcon
+                          icon={b.categoryIcon}
+                          color={b.categoryColor}
+                          size="md"
+                        />
+                        <div className="min-w-0">
+                          <h3 className="truncate text-sm font-semibold text-[#E7EDF8]">
+                            {b.name || b.categoryName || "Category Limit"}
+                          </h3>
+                          <div className="mt-1">{renderStatusBadge(b)}</div>
+                        </div>
                       </div>
-                      <p className="mt-1 text-xs text-[#4A5568]">
-                        Alert at {b.warningThreshold}%
-                      </p>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => {
+                            setEditingBudget(b);
+                            setDialogOpen(true);
+                          }}
+                          aria-label={`Edit ${b.categoryName} budget`}
+                          className="h-8 w-8 text-[#9AA8BE] hover:text-[#E7EDF8]"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDeleteTarget(b)}
+                          aria-label={`Delete ${b.categoryName} budget`}
+                          className="h-8 w-8 text-[#9AA8BE] hover:text-[#F08080]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => openEdit(b)}
-                        title="Edit"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={busyId === b.budgetId}
-                        onClick={() => void handleDelete(b)}
-                        title="Delete"
-                        className="hover:text-[#EF4444]"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </CardHeader>
-
-                  <CardContent className="space-y-2.5">
                     <div className="flex items-baseline justify-between text-sm">
-                      <span className="font-semibold text-[#E2E8F0]">
-                        {formatCurrency(b.spent, currency, locale)}
-                        <span className="ml-1.5 font-normal text-[#4A5568]">
-                          / {formatCurrency(b.limitAmount, currency, locale)}
+                      <span className="font-bold text-[#E7EDF8]">
+                        {formatCurrency(b.spent, currency, locale)}{" "}
+                        <span className="text-xs font-normal text-[#9AA8BE]">
+                          spent of{" "}
+                          {formatCurrency(b.limitAmount, currency, locale)}
                         </span>
                       </span>
                       <span
-                        className={`text-xs font-medium ${
-                          b.isOverspent ? "text-[#EF4444]" : "text-[#A0ADB8]"
-                        }`}
+                        className={
+                          b.isOverspent
+                            ? "text-xs font-semibold text-[#F08080]"
+                            : "text-xs font-medium text-[#9AA8BE]"
+                        }
                       >
                         {b.isOverspent
                           ? `Over by ${formatCurrency(b.remaining.replace("-", ""), currency, locale)}`
@@ -457,104 +388,69 @@ export function BudgetsClient({
                       className="h-2"
                       indicatorClassName={renderIndicatorClass(b)}
                     />
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
-      {/* Create / Edit Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
+      <BudgetFormDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        period={period}
+        budget={editingBudget}
+        hasOverallBudget={!!overallBudget}
+        expenseCategories={expenseCategories}
+        existingCategoryIds={categoryBudgets
+          .map((b) => b.categoryId)
+          .filter((id): id is string => !!id)}
+        defaultThreshold={defaultThreshold}
+        currency={currency}
+        onSaved={() => {
+          void loadPeriod(period);
+          router.refresh();
+        }}
+      />
+
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="border-[#26344A] bg-[#0A101C]">
           <DialogHeader>
-            <DialogTitle>
-              {editingBudget ? "Edit Budget" : "Add Monthly Budget"}
-            </DialogTitle>
-            <DialogDescription>
-              Period: {formatPeriodLabel(period)} ({currency})
+            <DialogTitle className="text-[#E7EDF8]">Remove Budget</DialogTitle>
+            <DialogDescription className="text-[#9AA8BE]">
+              Are you sure you want to remove{" "}
+              <strong className="text-[#E7EDF8]">
+                {deleteTarget?.categoryName ?? "your monthly budget"}
+              </strong>{" "}
+              for {formatPeriodLabel(period)}? Your transactions will not be
+              affected.
             </DialogDescription>
           </DialogHeader>
-
-          <form onSubmit={handleSave} className="space-y-4">
-            {formError && (
-              <div className="rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-3 py-2 text-sm text-[#EF4444]">
-                {formError}
-              </div>
-            )}
-
-            {!editingBudget && (
-              <div className="space-y-1.5">
-                <Label>Scope / Expense Category</Label>
-                <Select value={categoryId} onValueChange={setCategoryId}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="OVERALL">
-                      Overall Monthly Budget
-                    </SelectItem>
-                    {expenseCategories.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <Label htmlFor="budget-limit">Monthly Limit ({currency})</Label>
-              <Input
-                id="budget-limit"
-                type="text"
-                inputMode="decimal"
-                placeholder="10000.00"
-                value={limitAmount}
-                onChange={(e) => setLimitAmount(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="budget-threshold">
-                Warning Threshold % (optional, default {defaultThreshold}%)
-              </Label>
-              <Input
-                id="budget-threshold"
-                type="number"
-                min={0}
-                max={100}
-                placeholder={String(defaultThreshold)}
-                value={warningThreshold}
-                onChange={(e) => setWarningThreshold(e.target.value)}
-              />
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDialogOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={submitting}>
-                {submitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : editingBudget ? (
-                  "Save Changes"
-                ) : (
-                  "Create Budget"
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+              Remove Budget
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

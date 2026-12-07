@@ -5,7 +5,11 @@ import { apiError, handleUnexpectedError, requireApiUserId } from "@/lib/api-uti
 import { requireMoneyModuleApi } from "@/lib/finance/guard";
 import { serializeDecimal } from "@/lib/finance/decimal";
 import { getSerializedBudgets } from "@/lib/finance/queries";
-import { getLocalTodayStr, getUserTimezone } from "@/lib/productivity/dates";
+import {
+  getLocalTodayStr,
+  getUserTimezone,
+  localDateStrToStorageDate,
+} from "@/lib/productivity/dates";
 import { CreateBudgetSchema } from "@/lib/validations/budget";
 
 export async function GET(request: Request) {
@@ -52,7 +56,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const { period, categoryId, limitAmount, warningThreshold } = parsed.data;
+    const {
+      period,
+      name,
+      startDate,
+      endDate,
+      categoryId,
+      limitAmount,
+      warningThreshold,
+    } = parsed.data;
+    if (startDate && endDate && startDate > endDate) {
+      return apiError("Start date must be on or before end date.", 400);
+    }
     const normalizedCategoryId = categoryId ?? null;
 
     // Validate category if specified (must belong to user/system, be active, and be EXPENSE)
@@ -93,10 +108,14 @@ export async function POST(request: Request) {
       );
     }
 
+    const timezone = await getUserTimezone(userId);
     const created = await db.budget.create({
       data: {
         userId,
         period,
+        name: name?.trim() || null,
+        startDate: startDate ? localDateStrToStorageDate(startDate, timezone) : null,
+        endDate: endDate ? localDateStrToStorageDate(endDate, timezone) : null,
         categoryId: normalizedCategoryId,
         limitAmount: serializeDecimal(limitAmount),
         warningThreshold: warningThreshold ?? null,
@@ -104,7 +123,6 @@ export async function POST(request: Request) {
       select: { id: true },
     });
 
-    const timezone = await getUserTimezone(userId);
     const budgets = await getSerializedBudgets(userId, period, timezone);
     const budget = budgets.find((b) => b.budgetId === created.id) ?? null;
 

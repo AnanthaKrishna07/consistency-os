@@ -121,6 +121,7 @@ test.describe("Auth & Productivity Module", () => {
     // Open Habit Details and verify streamlined 2-stat + Weekly Calendar view
     await createdCard.getByText(tempHabitName, { exact: true }).click();
     await expect(page).toHaveURL(/\/habits\/.+/);
+    await page.waitForLoadState("networkidle");
     await expect(page.getByText("Current Streak")).toBeVisible();
     await expect(page.getByText("30-Day Completion")).toBeVisible();
     await expect(page.getByText("Weekly Calendar")).toBeVisible();

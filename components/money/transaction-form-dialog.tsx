@@ -3,12 +3,19 @@
 import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import { fromZonedTime, toZonedTime } from "date-fns-tz";
-import { Loader2 } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  Trash2,
+} from "lucide-react";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -23,18 +30,32 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { CategoryIcon } from "./category-badge";
+import { currencyLocale } from "@/lib/finance/decimal";
 import { cn } from "@/lib/utils";
 import type { CategoryDTO, TransactionDTO } from "@/types/money";
 import type { PaymentMethod, TransactionType } from "@prisma/client";
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
-  CASH: "Cash",
+  BANK_TRANSFER: "Bank",
   UPI: "UPI",
-  BANK_TRANSFER: "Bank Transfer",
+  CASH: "Cash",
   DEBIT_CARD: "Debit Card",
   CREDIT_CARD: "Credit Card",
   OTHER: "Other",
 };
+
+function getCurrencySymbol(currency: string): string {
+  try {
+    const parts = new Intl.NumberFormat(currencyLocale(currency), {
+      style: "currency",
+      currency,
+    }).formatToParts(0);
+    return parts.find((p) => p.type === "currency")?.value ?? currency;
+  } catch {
+    return currency;
+  }
+}
 
 interface TransactionFormDialogProps {
   open: boolean;
@@ -43,6 +64,8 @@ interface TransactionFormDialogProps {
   categories: CategoryDTO[];
   timezone: string;
   currency: string;
+  defaultType?: TransactionType;
+  defaultPaymentMethod?: PaymentMethod;
   onSaved: () => void;
 }
 
@@ -53,19 +76,26 @@ export function TransactionFormDialog({
   categories,
   timezone,
   currency,
+  defaultType = "EXPENSE",
+  defaultPaymentMethod = "UPI",
   onSaved,
 }: TransactionFormDialogProps) {
   const isEditing = !!transaction;
+  const symbol = getCurrencySymbol(currency);
 
-  const [type, setType] = useState<TransactionType>("EXPENSE");
+  const [type, setType] = useState<TransactionType>(defaultType);
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("UPI");
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethod>(defaultPaymentMethod);
   const [dateStr, setDateStr] = useState("");
   const [timeStr, setTimeStr] = useState("");
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
+  const [showMore, setShowMore] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,9 +104,15 @@ export function TransactionFormDialog({
     (c) => !c.isArchived && c.type === type
   );
 
+  const selectedCategory =
+    activeCategoriesForType.find((c) => c.id === categoryId) ??
+    categories.find((c) => c.id === categoryId) ??
+    null;
+
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setConfirmDelete(false);
     setIdempotencyKey(crypto.randomUUID());
 
     if (transaction) {
@@ -90,23 +126,32 @@ export function TransactionFormDialog({
       setTimeStr(format(zoned, "HH:mm"));
       setDescription(transaction.description ?? "");
       setNotes(transaction.notes ?? "");
+      setShowMore(Boolean(transaction.description || transaction.notes));
     } else {
-      const defaultType: TransactionType = "EXPENSE";
-      setType(defaultType);
+      const nextType = defaultType;
+      setType(nextType);
       setTitle("");
       setAmount("");
       const firstCat = categories.find(
-        (c) => !c.isArchived && c.type === defaultType
+        (c) => !c.isArchived && c.type === nextType
       );
       setCategoryId(firstCat?.id ?? "");
-      setPaymentMethod("UPI");
+      setPaymentMethod(defaultPaymentMethod);
       const nowZoned = toZonedTime(new Date(), timezone);
       setDateStr(format(nowZoned, "yyyy-MM-dd"));
       setTimeStr(format(nowZoned, "HH:mm"));
       setDescription("");
       setNotes("");
+      setShowMore(false);
     }
-  }, [open, transaction, categories, timezone]);
+  }, [
+    open,
+    transaction,
+    categories,
+    timezone,
+    defaultType,
+    defaultPaymentMethod,
+  ]);
 
   function handleTypeChange(nextType: TransactionType) {
     setType(nextType);
@@ -118,13 +163,38 @@ export function TransactionFormDialog({
     }
   }
 
+  async function handleDelete() {
+    if (!transaction) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/money/transactions/${transaction.id}`, {
+        method: "DELETE",
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        setError("Could not delete transaction.");
+        return;
+      }
+      onOpenChange(false);
+      onSaved();
+    } catch {
+      setError("Network error while deleting transaction.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
     const normalizedAmount = amount.trim();
-    if (!/^\d+(\.\d{1,2})?$/.test(normalizedAmount) || parseFloat(normalizedAmount) <= 0) {
-      setError("Enter a valid positive amount with up to 2 decimal places.");
+    if (
+      !/^\d+(\.\d{1,2})?$/.test(normalizedAmount) ||
+      parseFloat(normalizedAmount) <= 0
+    ) {
+      setError("Enter a valid positive amount (e.g., 250 or 1250.50).");
       return;
     }
 
@@ -133,12 +203,20 @@ export function TransactionFormDialog({
       return;
     }
 
-    const [y, m, d] = dateStr.split("-").map(Number);
-    const [hh, mm] = (timeStr || "12:00").split(":").map(Number);
-    const occurredIso = fromZonedTime(
-      new Date(y, m - 1, d, hh, mm, 0, 0),
-      timezone
-    ).toISOString();
+    if (!title.trim()) {
+      setError("Please enter a short name for this transaction.");
+      return;
+    }
+
+    if (!dateStr || !timeStr) {
+      setError("Please select a valid date.");
+      return;
+    }
+
+    const [year, month, day] = dateStr.split("-").map(Number);
+    const [hour, minute] = timeStr.split(":").map(Number);
+    const localDt = new Date(year, month - 1, day, hour, minute, 0, 0);
+    const occurredIso = fromZonedTime(localDt, timezone).toISOString();
 
     setSubmitting(true);
     try {
@@ -186,7 +264,9 @@ export function TransactionFormDialog({
       onOpenChange(false);
       onSaved();
     } catch {
-      setError("Network error while saving transaction. Your entry was not duplicated.");
+      setError(
+        "Network error while saving transaction. Your entry was not duplicated."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -194,176 +274,324 @@ export function TransactionFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto border-[#26344A] bg-[#0A101C] sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="text-[#E7EDF8]">
             {isEditing ? "Edit Transaction" : "Add Transaction"}
           </DialogTitle>
-          <DialogDescription>
-            Record income or expense in {currency} ({timezone}).
+          <DialogDescription className="text-[#9AA8BE]">
+            Record money coming in or going out in seconds.
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div className="rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-3 py-2 text-sm text-[#EF4444]">
-              {error}
-            </div>
-          )}
-
-          {/* Type switch */}
-          <div className="grid grid-cols-2 gap-2">
-            {(["EXPENSE", "INCOME"] as const).map((t) => (
-              <button
-                key={t}
+        {confirmDelete ? (
+          <div className="space-y-4 rounded-xl border border-[#F08080]/40 bg-[#F08080]/10 p-4">
+            <p className="text-sm font-medium text-[#E7EDF8]">
+              Delete &ldquo;{transaction?.title}&rdquo;?
+            </p>
+            <p className="text-xs text-[#9AA8BE]">
+              This will permanently remove the entry and recalculate your totals
+              and budgets.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
                 type="button"
-                onClick={() => handleTypeChange(t)}
+                variant="outline"
+                size="sm"
+                disabled={deleting}
+                onClick={() => setConfirmDelete(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={deleting}
+                onClick={() => void handleDelete()}
+              >
+                {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+                Delete Transaction
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {error && (
+              <div className="rounded-lg border border-[#F08080]/40 bg-[#F08080]/10 px-3 py-2 text-sm text-[#F08080]">
+                {error}
+              </div>
+            )}
+
+            {/* 1. Large Money Spent / Money Received Buttons */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleTypeChange("EXPENSE")}
                 className={cn(
-                  "rounded-lg border py-2 text-sm font-semibold transition-colors",
-                  type === t
-                    ? t === "EXPENSE"
-                      ? "border-[#EF4444] bg-[#EF4444]/15 text-[#EF4444]"
-                      : "border-[#37D99A] bg-[#37D99A]/15 text-[#37D99A]"
-                    : "border-[#1E2630] bg-[#11151B] text-[#A0ADB8]"
+                  "flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all",
+                  type === "EXPENSE"
+                    ? "border-[#F08080] bg-[#F08080]/15 text-[#F08080]"
+                    : "border-[#26344A] bg-[#142033]/60 text-[#9AA8BE] hover:text-[#E7EDF8]"
                 )}
               >
-                {t === "EXPENSE" ? "Expense" : "Income"}
+                <ArrowDownRight className="h-4 w-4" />
+                Money Spent
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                onClick={() => handleTypeChange("INCOME")}
+                className={cn(
+                  "flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all",
+                  type === "INCOME"
+                    ? "border-[#55D99A] bg-[#55D99A]/15 text-[#55D99A]"
+                    : "border-[#26344A] bg-[#142033]/60 text-[#9AA8BE] hover:text-[#E7EDF8]"
+                )}
+              >
+                <ArrowUpRight className="h-4 w-4" />
+                Money Received
+              </button>
+            </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {/* 2. Prominent Hero Amount + Selected Category Header (modeled on model.pdf p3/4) */}
+            <div className="flex items-center justify-between gap-4 rounded-2xl border border-[#26344A] bg-[#142033] px-4 py-4">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CategoryIcon
+                  icon={selectedCategory?.icon}
+                  color={selectedCategory?.color}
+                  size="lg"
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-[#9AA8BE]">
+                    Category
+                  </p>
+                  <p className="truncate text-sm font-semibold text-[#E7EDF8]">
+                    {selectedCategory?.name ?? "Choose below"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-baseline justify-end gap-1 min-w-0">
+                <span
+                  className={cn(
+                    "text-2xl font-bold",
+                    type === "INCOME" ? "text-[#55D99A]" : "text-[#E7EDF8]"
+                  )}
+                >
+                  {symbol}
+                </span>
+                <input
+                  id="tx-amount"
+                  aria-label={`Amount (${currency})`}
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  required
+                  className="w-28 sm:w-36 bg-transparent text-right text-3xl sm:text-4xl font-bold text-[#E7EDF8] placeholder:text-[#4A5568] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* 3. Visual Category Picker */}
+            <div className="space-y-2">
+              <Label className="text-xs font-medium text-[#9AA8BE]">
+                Choose a Category
+              </Label>
+              <div className="grid max-h-40 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4">
+                {activeCategoriesForType.map((cat) => {
+                  const selected = cat.id === categoryId;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setCategoryId(cat.id)}
+                      className={cn(
+                        "flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2 text-center transition-all",
+                        selected
+                          ? "border-[#A9C9FF] bg-[#1C2A40] text-[#E7EDF8]"
+                          : "border-[#26344A] bg-[#142033]/50 text-[#9AA8BE] hover:border-[#80ABF5]/50 hover:text-[#E7EDF8]"
+                      )}
+                    >
+                      <CategoryIcon
+                        icon={cat.icon}
+                        color={cat.color}
+                        size="sm"
+                      />
+                      <span className="line-clamp-1 text-[11px] font-medium">
+                        {cat.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 4. Transaction Name */}
             <div className="space-y-1.5">
-              <Label htmlFor="tx-title">Title</Label>
+              <Label htmlFor="tx-title" className="text-[#E7EDF8]">
+                Transaction Name
+              </Label>
               <Input
                 id="tx-title"
-                placeholder="e.g., Grocery shopping"
+                placeholder="e.g., Lunch, Bus Ticket, Monthly Salary"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required
                 maxLength={200}
+                className="border-[#26344A] bg-[#142033]"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="tx-amount">Amount ({currency})</Label>
-              <Input
-                id="tx-amount"
-                type="text"
-                inputMode="decimal"
-                placeholder="0.00"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                required
-              />
-            </div>
-          </div>
+            {/* 5. Date & Account */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="tx-date" className="text-[#E7EDF8]">
+                  Date
+                </Label>
+                <div className="relative">
+                  <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9AA8BE]" />
+                  <Input
+                    id="tx-date"
+                    type="date"
+                    value={dateStr}
+                    onChange={(e) => setDateStr(e.target.value)}
+                    required
+                    className="border-[#26344A] bg-[#142033] pl-9"
+                  />
+                </div>
+              </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>Category</Label>
-              <Select value={categoryId} onValueChange={setCategoryId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select category" />
-                </SelectTrigger>
-                <SelectContent>
-                  {activeCategoriesForType.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="space-y-1.5">
+                <Label className="text-[#E7EDF8]">Account</Label>
+                <Select
+                  value={paymentMethod}
+                  onValueChange={(v) => setPaymentMethod(v as PaymentMethod)}
+                >
+                  <SelectTrigger className="border-[#26344A] bg-[#142033]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(PAYMENT_METHOD_LABELS).map(([val, label]) => (
+                      <SelectItem key={val} value={val}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Payment Method</Label>
-              <Select
-                value={paymentMethod}
-                onValueChange={(v) => setPaymentMethod(v as PaymentMethod)}
+            {/* 6. Progressive Disclosure: More Options */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowMore((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#A9C9FF] hover:underline"
               >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(PAYMENT_METHOD_LABELS).map(([val, label]) => (
-                    <SelectItem key={val} value={val}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+                {showMore ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    Hide More Options
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    More Options (time, notes)
+                  </>
+                )}
+              </button>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="tx-date">Date</Label>
-              <Input
-                id="tx-date"
-                type="date"
-                value={dateStr}
-                onChange={(e) => setDateStr(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="tx-time">Time</Label>
-              <Input
-                id="tx-time"
-                type="time"
-                value={timeStr}
-                onChange={(e) => setTimeStr(e.target.value)}
-                required
-              />
-            </div>
-          </div>
+              {showMore && (
+                <div className="mt-3 space-y-3 rounded-xl border border-[#26344A] bg-[#142033]/50 p-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tx-time" className="text-xs text-[#9AA8BE]">
+                        Time
+                      </Label>
+                      <Input
+                        id="tx-time"
+                        type="time"
+                        value={timeStr}
+                        onChange={(e) => setTimeStr(e.target.value)}
+                        className="border-[#26344A] bg-[#142033]"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tx-desc" className="text-xs text-[#9AA8BE]">
+                        Short Summary (optional)
+                      </Label>
+                      <Input
+                        id="tx-desc"
+                        placeholder="Merchant or place..."
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        maxLength={1000}
+                        className="border-[#26344A] bg-[#142033]"
+                      />
+                    </div>
+                  </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="tx-desc">Description (optional)</Label>
-            <Input
-              id="tx-desc"
-              placeholder="Merchant or short summary..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={1000}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="tx-notes">Notes (optional)</Label>
-            <Textarea
-              id="tx-notes"
-              placeholder="Additional notes..."
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={2}
-              maxLength={2000}
-            />
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={submitting}>
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Saving...
-                </>
-              ) : isEditing ? (
-                "Save Changes"
-              ) : (
-                "Add Transaction"
+                  <div className="space-y-1.5">
+                    <Label htmlFor="tx-notes" className="text-xs text-[#9AA8BE]">
+                      Notes (optional)
+                    </Label>
+                    <Textarea
+                      id="tx-notes"
+                      placeholder="Add extra notes..."
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      rows={2}
+                      maxLength={2000}
+                      className="border-[#26344A] bg-[#142033]"
+                    />
+                  </div>
+                </div>
               )}
-            </Button>
-          </DialogFooter>
-        </form>
+            </div>
+
+            {/* 7. Primary Save & Optional Delete Actions */}
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              {isEditing && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setConfirmDelete(true)}
+                  aria-label="Delete transaction"
+                  className="border-[#F08080]/40 text-[#F08080] hover:bg-[#F08080]/10 hover:text-[#F08080]"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                className="border-[#26344A]"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={submitting}
+                className="flex-1 bg-[#A9C9FF] text-[#05060B] hover:bg-[#80ABF5] font-semibold"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : isEditing ? (
+                  "Save Changes"
+                ) : (
+                  "Save Transaction"
+                )}
+              </Button>
+            </div>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   );

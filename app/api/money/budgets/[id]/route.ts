@@ -4,7 +4,10 @@ import { apiError, handleUnexpectedError, requireApiUserId } from "@/lib/api-uti
 import { requireMoneyModuleApi } from "@/lib/finance/guard";
 import { serializeDecimal } from "@/lib/finance/decimal";
 import { getSerializedBudgets } from "@/lib/finance/queries";
-import { getUserTimezone } from "@/lib/productivity/dates";
+import {
+  getUserTimezone,
+  localDateStrToStorageDate,
+} from "@/lib/productivity/dates";
 import { UpdateBudgetSchema } from "@/lib/validations/budget";
 
 interface RouteContext {
@@ -39,9 +42,33 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
+    if (
+      parsed.data.startDate &&
+      parsed.data.endDate &&
+      parsed.data.startDate > parsed.data.endDate
+    ) {
+      return apiError("Start date must be on or before end date.", 400);
+    }
+
+    const timezone = await getUserTimezone(userId);
     await db.budget.update({
       where: { id },
       data: {
+        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+        ...(parsed.data.startDate !== undefined
+          ? {
+              startDate: parsed.data.startDate
+                ? localDateStrToStorageDate(parsed.data.startDate, timezone)
+                : null,
+            }
+          : {}),
+        ...(parsed.data.endDate !== undefined
+          ? {
+              endDate: parsed.data.endDate
+                ? localDateStrToStorageDate(parsed.data.endDate, timezone)
+                : null,
+            }
+          : {}),
         ...(parsed.data.limitAmount !== undefined
           ? { limitAmount: serializeDecimal(parsed.data.limitAmount) }
           : {}),
@@ -51,7 +78,6 @@ export async function PATCH(request: Request, context: RouteContext) {
       },
     });
 
-    const timezone = await getUserTimezone(userId);
     const budgets = await getSerializedBudgets(userId, existing.period, timezone);
     const budget = budgets.find((b) => b.budgetId === id) ?? null;
 

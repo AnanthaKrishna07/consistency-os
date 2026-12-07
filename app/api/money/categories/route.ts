@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { apiError, handleUnexpectedError, requireApiUserId } from "@/lib/api-utils";
 import { requireMoneyModuleApi } from "@/lib/finance/guard";
 import { getUserCategories } from "@/lib/finance/queries";
+import { getCategoryAppearance } from "@/lib/finance/category-styles";
 import { CreateCategorySchema } from "@/lib/validations/category";
 import type { TransactionType } from "@prisma/client";
 
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { name, type } = parsed.data;
+    const { name, type, icon, color } = parsed.data;
 
     // Check case-insensitive duplicate for this user and type
     const existing = await db.financialCategory.findFirst({
@@ -75,11 +76,15 @@ export async function POST(request: Request) {
       );
     }
 
+    const appearance = getCategoryAppearance(name, type, icon, color);
+
     const created = await db.financialCategory.create({
       data: {
         userId,
         name,
         type,
+        icon: appearance.icon,
+        color: appearance.color,
         isDefault: false,
         isArchived: false,
       },
@@ -91,6 +96,8 @@ export async function POST(request: Request) {
           id: created.id,
           name: created.name,
           type: created.type,
+          icon: appearance.icon,
+          color: appearance.color,
           isDefault: created.isDefault,
           isArchived: created.isArchived,
           transactionCount: 0,

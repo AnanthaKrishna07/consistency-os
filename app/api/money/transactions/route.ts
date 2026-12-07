@@ -79,7 +79,7 @@ export async function POST(request: Request) {
       where: {
         userId_idempotencyKey: { userId, idempotencyKey },
       },
-      include: { category: { select: { name: true } } },
+      include: { category: { select: { name: true, icon: true, color: true } } },
     });
 
     if (duplicate) {
@@ -126,7 +126,7 @@ export async function POST(request: Request) {
         notes: notes ?? null,
         idempotencyKey,
       },
-      include: { category: { select: { name: true } } },
+      include: { category: { select: { name: true, icon: true, color: true } } },
     });
 
     return NextResponse.json(

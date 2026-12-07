@@ -13,6 +13,10 @@ test.describe("Money Tracker & Non-Destructive Module Toggle", () => {
     page,
     isMobile,
   }) => {
+    test.setTimeout(60_000);
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+
     await signInAsSeedUser(page);
 
     // Ensure Money Tracker is enabled first
@@ -58,11 +62,57 @@ test.describe("Money Tracker & Non-Destructive Module Toggle", () => {
     ];
 
     for (const route of moneyRoutes) {
-      await page.goto(route.path);
+      await page.goto(route.path, { waitUntil: "networkidle" });
       await expect(
         page.getByRole("heading", { name: route.heading })
       ).toBeVisible();
+      const mainOverflow = await page.evaluate(() => {
+        const main = document.querySelector("main");
+        return main ? main.scrollWidth > main.clientWidth : false;
+      });
+      expect(mainOverflow).toBe(false);
     }
+
+    // Verify simplified Money Overview UX + MoneyNav 4 destinations + Transaction Add/Delete roundtrip
+    await page.goto("/money", { waitUntil: "networkidle" });
+    await expect(page.getByText("Your personal money overview.")).toBeVisible();
+    await expect(page.getByText("Money Received", { exact: true })).toBeVisible();
+    await expect(page.getByText("Money Spent", { exact: true })).toBeVisible();
+    await expect(page.getByText("Remaining Budget", { exact: true })).toBeVisible();
+    await expect(page.getByText("Total Savings", { exact: true })).toBeVisible();
+
+    const moneyNav = page.locator('nav[aria-label="Money Tracker navigation"]');
+    await expect(moneyNav.getByText("Home")).toBeVisible();
+    await expect(moneyNav.getByText("Transactions")).toBeVisible();
+    await expect(moneyNav.getByText("Budgets")).toBeVisible();
+    await expect(moneyNav.getByText("More")).toBeVisible();
+
+    const tempTitle = `E2E Coffee ${Date.now()}`;
+    await page.getByRole("button", { name: "Add transaction" }).last().click();
+    await page.fill("#tx-amount", "150");
+    await page.fill("#tx-title", tempTitle);
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/money/transactions") &&
+          res.request().method() === "POST"
+      ),
+      page.getByRole("button", { name: "Save Transaction" }).click(),
+    ]);
+
+    const txRow = page.getByRole("button", { name: new RegExp(tempTitle) });
+    await expect(txRow).toBeVisible();
+    await txRow.click();
+    await page.getByRole("button", { name: "Delete transaction" }).click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/money/transactions/") &&
+          res.request().method() === "DELETE"
+      ),
+      page.getByRole("button", { name: "Delete Transaction" }).click(),
+    ]);
+    await expect(txRow).toHaveCount(0);
 
     // Disable Money Tracker and wait for server-refreshed nav to hide Money links
     await page.goto("/settings/modules");
@@ -108,5 +158,10 @@ test.describe("Money Tracker & Non-Destructive Module Toggle", () => {
       page.getByRole("heading", { name: "Transactions" })
     ).toBeVisible();
     await expect(page.getByText("matching transactions")).toBeVisible();
+
+    const runtimeErrors = errors.filter(
+      (msg) => !msg.includes("?_rsc=")
+    );
+    expect(runtimeErrors).toEqual([]);
   });
 });

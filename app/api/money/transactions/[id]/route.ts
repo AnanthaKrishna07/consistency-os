@@ -22,7 +22,7 @@ export async function GET(_request: Request, context: RouteContext) {
     const { id } = await context.params;
     const tx = await db.financialTransaction.findFirst({
       where: { id, userId },
-      include: { category: { select: { name: true } } },
+      include: { category: { select: { name: true, icon: true, color: true } } },
     });
 
     if (!tx) {
@@ -115,7 +115,7 @@ export async function PATCH(request: Request, context: RouteContext) {
           : {}),
         ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
       },
-      include: { category: { select: { name: true } } },
+      include: { category: { select: { name: true, icon: true, color: true } } },
     });
 
     return NextResponse.json({ transaction: serializeTransaction(updated) });

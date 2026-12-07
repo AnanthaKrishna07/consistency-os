@@ -8,6 +8,8 @@ export interface CategoryDTO {
   id: string;
   name: string;
   type: TransactionType;
+  icon: string;
+  color: string;
   isDefault: boolean;
   isArchived: boolean;
   transactionCount: number;
@@ -22,6 +24,8 @@ export interface TransactionDTO {
   type: TransactionType;
   categoryId: string;
   categoryName: string;
+  categoryIcon?: string;
+  categoryColor?: string;
   paymentMethod: PaymentMethod;
   occurredAt: string; // ISO string
   description: string | null;
@@ -48,8 +52,13 @@ export interface TransactionListResponse {
 export interface BudgetDTO {
   budgetId: string;
   period: string;
+  name: string | null;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
   categoryId: string | null;
   categoryName: string | null;
+  categoryIcon?: string | null;
+  categoryColor?: string | null;
   limitAmount: string;
   spent: string;
   remaining: string;
@@ -86,10 +95,45 @@ export interface SavingsGoalDTO {
 export interface SerializedCategoryBreakdown {
   categoryId: string;
   categoryName: string;
+  categoryIcon: string;
+  categoryColor: string;
   total: string;
   numericTotal: number;
   percentage: number;
   transactionCount: number;
+}
+
+export interface AccountSummaryDTO {
+  paymentMethod: PaymentMethod;
+  label: string;
+  income: string;
+  expenses: string;
+  balance: string;
+  transactionCount: number;
+}
+
+export interface MoneyOverviewDTO {
+  period: string;
+  todayStr: string;
+  monthStartStr: string;
+  monthEndStr: string;
+  trendRange: "7d" | "month" | "3m" | "6m";
+  selectedAccount: PaymentMethod | "ALL";
+  summary: {
+    income: string;
+    expenses: string;
+    balance: string;
+    savingsRate: number;
+    incomeCount: number;
+    expenseCount: number;
+  };
+  overallBudget: BudgetDTO | null;
+  categoryBudgets: BudgetDTO[];
+  totalSaved: string;
+  savingsGoalCount: number;
+  accounts: AccountSummaryDTO[];
+  recentTransactions: TransactionDTO[];
+  spendingTrend: SerializedDailySpending[];
 }
 
 export interface SerializedMonthlyTrend {

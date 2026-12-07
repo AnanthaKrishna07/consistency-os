@@ -6,13 +6,15 @@
  */
 
 import { db } from "@/lib/db";
-import type { Prisma, TransactionType } from "@prisma/client";
+import type { PaymentMethod, Prisma, TransactionType } from "@prisma/client";
 import {
+  addDecimals,
   serializeDecimal,
   subtractDecimals,
   toDecimal,
 } from "@/lib/finance/decimal";
 import {
+  getAccountSummaries,
   getBudgetUtilisation,
   getDailySpendingTrend,
   getExpenseBreakdown,
@@ -20,18 +22,23 @@ import {
   getMonthlyTrend,
   getSavingsGoalProgress,
   getTransactionSummary,
+  periodToDateRange,
 } from "@/lib/finance/service";
+import { getCategoryAppearance } from "@/lib/finance/category-styles";
 import { seedDefaultCategoriesIfNeeded } from "@/lib/finance/categories";
 import {
+  getLocalTodayStr,
   localDateRangeToUtc,
   parseLocalDateStr,
+  shiftDateStr,
 } from "@/lib/productivity/dates";
-import { format } from "date-fns";
+import { format, startOfMonth, subMonths } from "date-fns";
 import type { TransactionFiltersInput } from "@/lib/validations/transaction";
 import type {
   BudgetDTO,
   CategoryDTO,
   FinancialAnalyticsDTO,
+  MoneyOverviewDTO,
   SavingsGoalDTO,
   TransactionDTO,
   TransactionListResponse,
@@ -43,7 +50,7 @@ export function serializeTransaction(tx: {
   amount: Prisma.Decimal;
   type: TransactionType;
   categoryId: string;
-  category: { name: string };
+  category: { name: string; icon?: string | null; color?: string | null };
   paymentMethod: TransactionDTO["paymentMethod"];
   occurredAt: Date;
   description: string | null;
@@ -51,6 +58,12 @@ export function serializeTransaction(tx: {
   createdAt: Date;
   updatedAt: Date;
 }): TransactionDTO {
+  const appearance = getCategoryAppearance(
+    tx.category.name,
+    tx.type,
+    tx.category.icon,
+    tx.category.color
+  );
   return {
     id: tx.id,
     title: tx.title,
@@ -58,6 +71,8 @@ export function serializeTransaction(tx: {
     type: tx.type,
     categoryId: tx.categoryId,
     categoryName: tx.category.name,
+    categoryIcon: appearance.icon,
+    categoryColor: appearance.color,
     paymentMethod: tx.paymentMethod,
     occurredAt: tx.occurredAt.toISOString(),
     description: tx.description,
@@ -91,15 +106,20 @@ export async function getUserCategories(
     orderBy: [{ type: "asc" }, { isDefault: "desc" }, { name: "asc" }],
   });
 
-  return rows.map((c) => ({
-    id: c.id,
-    name: c.name,
-    type: c.type,
-    isDefault: c.isDefault,
-    isArchived: c.isArchived,
-    transactionCount: c._count.transactions,
-    createdAt: c.createdAt.toISOString(),
-  }));
+  return rows.map((c) => {
+    const appearance = getCategoryAppearance(c.name, c.type, c.icon, c.color);
+    return {
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      icon: appearance.icon,
+      color: appearance.color,
+      isDefault: c.isDefault,
+      isArchived: c.isArchived,
+      transactionCount: c._count.transactions,
+      createdAt: c.createdAt.toISOString(),
+    };
+  });
 }
 
 export async function getFilteredTransactions(
@@ -163,7 +183,7 @@ export async function getFilteredTransactions(
     db.financialTransaction.findMany({
       where,
       include: {
-        category: { select: { name: true } },
+        category: { select: { name: true, icon: true, color: true } },
       },
       orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
       skip,
@@ -211,8 +231,13 @@ export async function getSerializedBudgets(
     .map((b) => ({
       budgetId: b.budgetId,
       period: b.period,
+      name: b.name,
+      startDate: b.startDate,
+      endDate: b.endDate,
       categoryId: b.categoryId,
       categoryName: b.categoryName,
+      categoryIcon: b.categoryIcon ?? null,
+      categoryColor: b.categoryColor ?? null,
       limitAmount: serializeDecimal(b.limitAmount),
       spent: serializeDecimal(b.spent),
       remaining: serializeDecimal(b.remaining),
@@ -331,21 +356,209 @@ export async function getSerializedFinancialAnalytics(
       numericAmount: d.amount.toNumber(),
       transactionCount: d.transactionCount,
     })),
-    expenseBreakdown: expenseBreakdown.map((c) => ({
-      categoryId: c.categoryId,
-      categoryName: c.categoryName,
-      total: serializeDecimal(c.total),
-      numericTotal: c.total.toNumber(),
-      percentage: c.percentage,
-      transactionCount: c.transactionCount,
+    expenseBreakdown: expenseBreakdown.map((c) => {
+      const appearance = getCategoryAppearance(
+        c.categoryName,
+        "EXPENSE",
+        c.categoryIcon,
+        c.categoryColor
+      );
+      return {
+        categoryId: c.categoryId,
+        categoryName: c.categoryName,
+        categoryIcon: appearance.icon,
+        categoryColor: appearance.color,
+        total: serializeDecimal(c.total),
+        numericTotal: c.total.toNumber(),
+        percentage: c.percentage,
+        transactionCount: c.transactionCount,
+      };
+    }),
+    incomeBreakdown: incomeBreakdown.map((c) => {
+      const appearance = getCategoryAppearance(
+        c.categoryName,
+        "INCOME",
+        c.categoryIcon,
+        c.categoryColor
+      );
+      return {
+        categoryId: c.categoryId,
+        categoryName: c.categoryName,
+        categoryIcon: appearance.icon,
+        categoryColor: appearance.color,
+        total: serializeDecimal(c.total),
+        numericTotal: c.total.toNumber(),
+        percentage: c.percentage,
+        transactionCount: c.transactionCount,
+      };
+    }),
+  };
+}
+
+export async function getMoneyOverviewData(
+  userId: string,
+  timezone: string,
+  options: {
+    period?: string;
+    account?: PaymentMethod | "ALL";
+    trendRange?: "7d" | "month" | "3m" | "6m";
+  } = {}
+): Promise<MoneyOverviewDTO> {
+  const todayStr = getLocalTodayStr(timezone);
+  const period = options.period ?? todayStr.slice(0, 7);
+  const selectedAccount = options.account ?? "ALL";
+  const trendRange = options.trendRange ?? "month";
+
+  const periodRange = periodToDateRange(period, timezone);
+  const monthStartStr = format(periodRange.from, "yyyy-MM-dd");
+  const monthEndStr = format(periodRange.to, "yyyy-MM-dd");
+
+  // Compute trend window
+  let trendFromStr = monthStartStr;
+  let trendToStr = monthEndStr;
+  if (trendRange === "7d") {
+    trendToStr = todayStr;
+    trendFromStr = shiftDateStr(todayStr, -6);
+  } else if (trendRange === "3m") {
+    trendToStr = todayStr;
+    trendFromStr = format(
+      startOfMonth(subMonths(parseLocalDateStr(todayStr), 2)),
+      "yyyy-MM-dd"
+    );
+  } else if (trendRange === "6m") {
+    trendToStr = todayStr;
+    trendFromStr = format(
+      startOfMonth(subMonths(parseLocalDateStr(todayStr), 5)),
+      "yyyy-MM-dd"
+    );
+  }
+
+  const [
+    budgets,
+    savingsGoals,
+    accounts,
+    recentTxList,
+    spendingTrendRaw,
+    periodTxSummary,
+  ] = await Promise.all([
+    getSerializedBudgets(userId, period, timezone),
+    getSavingsGoalProgress(userId),
+    getAccountSummaries(userId, timezone),
+    getFilteredTransactions(userId, timezone, {
+      page: 1,
+      limit: 5,
+      fromDate: monthStartStr,
+      toDate: monthEndStr,
+      ...(selectedAccount !== "ALL" ? { paymentMethod: selectedAccount } : {}),
+    }),
+    trendRange === "3m" || trendRange === "6m"
+      ? getMonthlyTrend(userId, trendRange === "3m" ? 3 : 6, timezone)
+      : getDailySpendingTrend(
+          userId,
+          {
+            from: parseLocalDateStr(trendFromStr),
+            to: parseLocalDateStr(trendToStr),
+          },
+          timezone
+        ),
+    selectedAccount === "ALL"
+      ? getTransactionSummary(userId, periodRange, timezone)
+      : null,
+  ]);
+
+  const overallBudget = budgets.find((b) => b.categoryId === null) ?? null;
+  const categoryBudgets = budgets.filter((b) => b.categoryId !== null);
+
+  const totalSavedDec = savingsGoals.reduce(
+    (acc, g) => addDecimals(acc, g.currentAmount),
+    toDecimal(0)
+  );
+
+  // Summary respects selectedAccount if filtered, else uses exact full period summary
+  let summaryBlock: MoneyOverviewDTO["summary"];
+  if (periodTxSummary) {
+    summaryBlock = {
+      income: serializeDecimal(periodTxSummary.income),
+      expenses: serializeDecimal(periodTxSummary.expenses),
+      balance: serializeDecimal(periodTxSummary.balance),
+      savingsRate: periodTxSummary.savingsRate,
+      incomeCount: periodTxSummary.incomeCount,
+      expenseCount: periodTxSummary.expenseCount,
+    };
+  } else {
+    const { utcFrom, utcTo } = localDateRangeToUtc(
+      monthStartStr,
+      monthEndStr,
+      timezone
+    );
+    const filteredCounts = await db.financialTransaction.groupBy({
+      by: ["type"],
+      where: {
+        userId,
+        paymentMethod: selectedAccount as PaymentMethod,
+        occurredAt: { gte: utcFrom, lte: utcTo },
+      },
+      _count: { _all: true },
+    });
+    const incomeCount =
+      filteredCounts.find((r) => r.type === "INCOME")?._count._all ?? 0;
+    const expenseCount =
+      filteredCounts.find((r) => r.type === "EXPENSE")?._count._all ?? 0;
+
+    summaryBlock = {
+      income: recentTxList.summary.income,
+      expenses: recentTxList.summary.expenses,
+      balance: recentTxList.summary.balance,
+      savingsRate: 0,
+      incomeCount,
+      expenseCount,
+    };
+  }
+
+  const spendingTrend =
+    trendRange === "3m" || trendRange === "6m"
+      ? (spendingTrendRaw as Awaited<ReturnType<typeof getMonthlyTrend>>).map(
+          (m) => ({
+            date: m.month,
+            label: m.label,
+            amount: serializeDecimal(m.expenses),
+            numericAmount: m.expenses.toNumber(),
+            transactionCount: 0,
+          })
+        )
+      : (
+          spendingTrendRaw as Awaited<
+            ReturnType<typeof getDailySpendingTrend>
+          >
+        ).map((d) => ({
+          date: d.date,
+          label: format(parseLocalDateStr(d.date), "d MMM"),
+          amount: serializeDecimal(d.amount),
+          numericAmount: d.amount.toNumber(),
+          transactionCount: d.transactionCount,
+        }));
+
+  return {
+    period,
+    todayStr,
+    monthStartStr,
+    monthEndStr,
+    trendRange,
+    selectedAccount,
+    summary: summaryBlock,
+    overallBudget,
+    categoryBudgets,
+    totalSaved: serializeDecimal(totalSavedDec),
+    savingsGoalCount: savingsGoals.length,
+    accounts: accounts.map((a) => ({
+      paymentMethod: a.paymentMethod,
+      label: a.label,
+      income: serializeDecimal(a.income),
+      expenses: serializeDecimal(a.expenses),
+      balance: serializeDecimal(a.balance),
+      transactionCount: a.transactionCount,
     })),
-    incomeBreakdown: incomeBreakdown.map((c) => ({
-      categoryId: c.categoryId,
-      categoryName: c.categoryName,
-      total: serializeDecimal(c.total),
-      numericTotal: c.total.toNumber(),
-      percentage: c.percentage,
-      transactionCount: c.transactionCount,
-    })),
+    recentTransactions: recentTxList.transactions,
+    spendingTrend,
   };
 }

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { apiError, handleUnexpectedError, requireApiUserId } from "@/lib/api-utils";
 import { requireMoneyModuleApi } from "@/lib/finance/guard";
 import { getDefaultFallbackCategory } from "@/lib/finance/categories";
+import { getCategoryAppearance } from "@/lib/finance/category-styles";
 import { UpdateCategorySchema } from "@/lib/validations/category";
 
 interface RouteContext {
@@ -37,7 +38,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    const { name, isArchived } = parsed.data;
+    const { name, icon, color, isArchived } = parsed.data;
 
     if (
       existing.isDefault &&
@@ -69,6 +70,8 @@ export async function PATCH(request: Request, context: RouteContext) {
       where: { id },
       data: {
         ...(name !== undefined ? { name } : {}),
+        ...(icon !== undefined ? { icon } : {}),
+        ...(color !== undefined ? { color } : {}),
         ...(isArchived !== undefined ? { isArchived } : {}),
       },
       include: {
@@ -80,11 +83,20 @@ export async function PATCH(request: Request, context: RouteContext) {
       },
     });
 
+    const appearance = getCategoryAppearance(
+      updated.name,
+      updated.type,
+      updated.icon,
+      updated.color
+    );
+
     return NextResponse.json({
       category: {
         id: updated.id,
         name: updated.name,
         type: updated.type,
+        icon: appearance.icon,
+        color: appearance.color,
         isDefault: updated.isDefault,
         isArchived: updated.isArchived,
         transactionCount: updated._count.transactions,

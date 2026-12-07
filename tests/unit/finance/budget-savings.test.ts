@@ -15,6 +15,8 @@ import {
   subtractDecimals,
   toDecimal,
 } from "@/lib/finance/decimal";
+import { getCategoryAppearance } from "@/lib/finance/category-styles";
+import { CreateCategorySchema } from "@/lib/validations/category";
 
 describe("Budget validation schemas", () => {
   it("accepts overall monthly budget (null categoryId)", () => {
@@ -89,5 +91,37 @@ describe("Savings goal & contribution schemas + decimal precision", () => {
     current = subtractDecimals(current, "250.25");
     expect(serializeDecimal(current)).toBe("749.75");
     expect(calculatePercentage(current, target)).toBe(74.98);
+  });
+});
+
+describe("Category styles & extended budget validation", () => {
+  it("resolves intuitive icons and colours deterministically for defaults and overrides", () => {
+    const food = getCategoryAppearance("Food & Dining", "EXPENSE");
+    expect(food.icon).toBe("Utensils");
+    expect(food.color).toMatch(/^#[0-9A-Fa-f]{6}$/);
+
+    const custom = getCategoryAppearance("Custom", "INCOME", "Gift", "#55D99A");
+    expect(custom).toEqual({ icon: "Gift", color: "#55D99A" });
+  });
+
+  it("validates category icon/color and budget optional name/date range", () => {
+    expect(
+      CreateCategorySchema.safeParse({
+        name: "Coffee",
+        type: "EXPENSE",
+        icon: "Coffee",
+        color: "#FB923C",
+      }).success
+    ).toBe(true);
+
+    expect(
+      CreateBudgetSchema.safeParse({
+        period: "2026-12",
+        name: "Monthly Budget",
+        startDate: "2026-12-01",
+        endDate: "2026-12-31",
+        limitAmount: "60000.00",
+      }).success
+    ).toBe(true);
   });
 });

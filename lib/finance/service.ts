@@ -18,11 +18,13 @@
 import { db } from "@/lib/db";
 import Decimal from "decimal.js";
 import {
+  addDecimals,
   toDecimal,
   subtractDecimals,
   calculatePercentage,
   serializeDecimal,
 } from "@/lib/finance/decimal";
+import { getCategoryAppearance } from "@/lib/finance/category-styles";
 import { toZonedTime, fromZonedTime } from "date-fns-tz";
 import {
   startOfDay,
@@ -47,7 +49,7 @@ import type {
   RecentTransaction,
   ReportTransactionType,
 } from "@/types/finance";
-import type { TransactionType } from "@prisma/client";
+import type { PaymentMethod, TransactionType } from "@prisma/client";
 
 // ============================================================
 // TIMEZONE UTILITIES (internal)
@@ -170,13 +172,13 @@ export async function getCategoryBreakdown(
 
   if (rows.length === 0) return [];
 
-  // Fetch category names in one query
+  // Fetch category metadata in one query
   const categoryIds = rows.map((r) => r.categoryId);
   const categories = await db.financialCategory.findMany({
     where: { id: { in: categoryIds } },
-    select: { id: true, name: true },
+    select: { id: true, name: true, icon: true, color: true },
   });
-  const categoryMap = new Map(categories.map((c) => [c.id, c.name]));
+  const categoryMap = new Map(categories.map((c) => [c.id, c]));
 
   // Calculate grand total for percentage computation
   const grandTotal = rows.reduce(
@@ -186,9 +188,14 @@ export async function getCategoryBreakdown(
 
   return rows.map((row) => {
     const total = toDecimal(row._sum.amount ?? 0);
+    const cat = categoryMap.get(row.categoryId);
+    const name = cat?.name ?? "Other";
+    const appearance = getCategoryAppearance(name, type, cat?.icon, cat?.color);
     return {
       categoryId: row.categoryId,
-      categoryName: categoryMap.get(row.categoryId) ?? "Unknown",
+      categoryName: name,
+      categoryIcon: appearance.icon,
+      categoryColor: appearance.color,
       transactionType: type,
       total,
       percentage: calculatePercentage(total, grandTotal),
@@ -211,13 +218,24 @@ export async function getBudgetUtilisation(
   period: string,
   timezone: string
 ): Promise<BudgetUtilisation[]> {
-  const { utcFrom, utcTo } = periodToUtcRange(period, timezone);
+  const { utcFrom: periodUtcFrom, utcTo: periodUtcTo } = periodToUtcRange(
+    period,
+    timezone
+  );
+  const [pYear, pMonth] = period.split("-").map(Number);
+  const defaultStartStr = format(new Date(pYear, pMonth - 1, 1), "yyyy-MM-dd");
+  const defaultEndStr = format(
+    endOfMonth(new Date(pYear, pMonth - 1, 1)),
+    "yyyy-MM-dd"
+  );
 
   // Fetch all budgets for this user and period
   const budgets = await db.budget.findMany({
     where: { userId, period },
     include: {
-      category: { select: { id: true, name: true } },
+      category: {
+        select: { id: true, name: true, type: true, icon: true, color: true },
+      },
     },
   });
 
@@ -230,13 +248,13 @@ export async function getBudgetUtilisation(
   });
   const defaultThreshold = settings?.budgetWarningThreshold ?? 80;
 
-  // Fetch all EXPENSE transactions for this period grouped by category
+  // Fetch all EXPENSE transactions for this period grouped by category (fast path)
   const expenseRows = await db.financialTransaction.groupBy({
     by: ["categoryId"],
     where: {
       userId,
       type: "EXPENSE",
-      occurredAt: { gte: utcFrom, lte: utcTo },
+      occurredAt: { gte: periodUtcFrom, lte: periodUtcTo },
     },
     _sum: { amount: true },
   });
@@ -245,37 +263,79 @@ export async function getBudgetUtilisation(
     expenseRows.map((r) => [r.categoryId, toDecimal(r._sum.amount ?? 0)])
   );
 
-  // Total expenses for the period (for overall budget calculation)
   const totalExpenses = Array.from(spendByCategory.values()).reduce(
     (acc, val) => acc.plus(val),
     new Decimal(0)
   );
 
-  return budgets.map((budget) => {
-    const limitAmount = toDecimal(budget.limitAmount);
-    const spent =
-      budget.categoryId === null
-        ? totalExpenses
-        : (spendByCategory.get(budget.categoryId) ?? new Decimal(0));
+  return Promise.all(
+    budgets.map(async (budget) => {
+      const startStr = budget.startDate
+        ? format(toZonedTime(budget.startDate, timezone), "yyyy-MM-dd")
+        : defaultStartStr;
+      const endStr = budget.endDate
+        ? format(toZonedTime(budget.endDate, timezone), "yyyy-MM-dd")
+        : defaultEndStr;
 
-    const remaining = subtractDecimals(limitAmount, spent);
-    const utilisation = calculatePercentage(spent, limitAmount);
-    const threshold = budget.warningThreshold ?? defaultThreshold;
+      let spent: Decimal;
+      if (budget.startDate || budget.endDate) {
+        const [sy, sm, sd] = startStr.split("-").map(Number);
+        const [ey, em, ed] = endStr.split("-").map(Number);
+        const { utcFrom, utcTo } = toUtcRange(
+          new Date(sy, sm - 1, sd),
+          new Date(ey, em - 1, ed),
+          timezone
+        );
+        const agg = await db.financialTransaction.aggregate({
+          where: {
+            userId,
+            type: "EXPENSE",
+            ...(budget.categoryId ? { categoryId: budget.categoryId } : {}),
+            occurredAt: { gte: utcFrom, lte: utcTo },
+          },
+          _sum: { amount: true },
+        });
+        spent = toDecimal(agg._sum.amount ?? 0);
+      } else {
+        spent =
+          budget.categoryId === null
+            ? totalExpenses
+            : (spendByCategory.get(budget.categoryId) ?? new Decimal(0));
+      }
 
-    return {
-      budgetId: budget.id,
-      period: budget.period,
-      categoryId: budget.categoryId,
-      categoryName: budget.category?.name ?? null,
-      limitAmount,
-      spent,
-      remaining,
-      utilisation,
-      warningThreshold: threshold,
-      isWarning: utilisation >= threshold && utilisation < 100,
-      isOverspent: utilisation >= 100,
-    };
-  });
+      const limitAmount = toDecimal(budget.limitAmount);
+      const remaining = subtractDecimals(limitAmount, spent);
+      const utilisation = calculatePercentage(spent, limitAmount);
+      const threshold = budget.warningThreshold ?? defaultThreshold;
+      const catStyle = budget.category
+        ? getCategoryAppearance(
+            budget.category.name,
+            budget.category.type,
+            budget.category.icon,
+            budget.category.color
+          )
+        : null;
+
+      return {
+        budgetId: budget.id,
+        period: budget.period,
+        name: budget.name ?? null,
+        startDate: startStr,
+        endDate: endStr,
+        categoryId: budget.categoryId,
+        categoryName: budget.category?.name ?? null,
+        categoryIcon: catStyle?.icon ?? null,
+        categoryColor: catStyle?.color ?? null,
+        limitAmount,
+        spent,
+        remaining,
+        utilisation,
+        warningThreshold: threshold,
+        isWarning: utilisation >= threshold && utilisation < 100,
+        isOverspent: utilisation >= 100,
+      };
+    })
+  );
 }
 
 // ============================================================
@@ -653,4 +713,101 @@ export function periodToDateRange(period: string, _timezone: string): DateRange 
     from: startOfMonth(localFirst),
     to: endOfMonth(localFirst),
   };
+}
+
+// ============================================================
+// 12. ACCOUNT SUMMARIES (BY PAYMENT METHOD)
+// ============================================================
+
+export const ACCOUNT_LABELS: Record<PaymentMethod, string> = {
+  BANK_TRANSFER: "Bank",
+  UPI: "UPI",
+  CASH: "Cash",
+  DEBIT_CARD: "Debit Card",
+  CREDIT_CARD: "Credit Card",
+  OTHER: "Other",
+};
+
+export interface AccountSummaryRow {
+  paymentMethod: PaymentMethod;
+  label: string;
+  income: Decimal;
+  expenses: Decimal;
+  balance: Decimal;
+  transactionCount: number;
+}
+
+/**
+ * Aggregate income, expenses, net balance, and transaction count by payment method (account)
+ * for all transactions or within an optional DateRange.
+ */
+export async function getAccountSummaries(
+  userId: string,
+  timezone: string,
+  dateRange?: DateRange
+): Promise<AccountSummaryRow[]> {
+  const occurredFilter = dateRange
+    ? (() => {
+        const { utcFrom, utcTo } = toUtcRange(
+          dateRange.from,
+          dateRange.to,
+          timezone
+        );
+        return { occurredAt: { gte: utcFrom, lte: utcTo } };
+      })()
+    : {};
+
+  const rows = await db.financialTransaction.groupBy({
+    by: ["paymentMethod", "type"],
+    where: {
+      userId,
+      ...occurredFilter,
+    },
+    _sum: { amount: true },
+    _count: { id: true },
+  });
+
+  const accMap = new Map<
+    PaymentMethod,
+    { income: Decimal; expenses: Decimal; count: number }
+  >();
+
+  for (const row of rows) {
+    const cur = accMap.get(row.paymentMethod) ?? {
+      income: new Decimal(0),
+      expenses: new Decimal(0),
+      count: 0,
+    };
+    const amt = toDecimal(row._sum.amount ?? 0);
+    if (row.type === "INCOME") {
+      cur.income = addDecimals(cur.income, amt);
+    } else {
+      cur.expenses = addDecimals(cur.expenses, amt);
+    }
+    cur.count += row._count.id;
+    accMap.set(row.paymentMethod, cur);
+  }
+
+  const orderedMethods: PaymentMethod[] = [
+    "BANK_TRANSFER",
+    "UPI",
+    "CASH",
+    "DEBIT_CARD",
+    "CREDIT_CARD",
+    "OTHER",
+  ];
+
+  return orderedMethods
+    .filter((pm) => accMap.has(pm))
+    .map((pm) => {
+      const entry = accMap.get(pm)!;
+      return {
+        paymentMethod: pm,
+        label: ACCOUNT_LABELS[pm],
+        income: entry.income,
+        expenses: entry.expenses,
+        balance: subtractDecimals(entry.income, entry.expenses),
+        transactionCount: entry.count,
+      };
+    });
 }

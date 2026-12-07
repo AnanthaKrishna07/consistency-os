@@ -27,7 +27,8 @@ export default async function BudgetsPage() {
   const currency = settings?.currency ?? "INR";
   const timezone = settings?.timezone ?? "Asia/Kolkata";
   const defaultThreshold = settings?.budgetWarningThreshold ?? 80;
-  const period = getLocalTodayStr(timezone).slice(0, 7);
+  const todayStr = getLocalTodayStr(timezone);
+  const period = todayStr.slice(0, 7);
 
   const [budgets, expenseCategories] = await Promise.all([
     getSerializedBudgets(user.id, period, timezone),
@@ -37,6 +38,7 @@ export default async function BudgetsPage() {
   return (
     <BudgetsClient
       initialPeriod={period}
+      todayStr={todayStr}
       initialBudgets={budgets}
       expenseCategories={expenseCategories}
       defaultThreshold={defaultThreshold}
