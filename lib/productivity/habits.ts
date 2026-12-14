@@ -3,6 +3,7 @@
  */
 
 import { db } from "@/lib/db";
+import { perRequestCache } from "@/lib/request-cache";
 import {
   getLocalTodayStr,
   listDateStrRange,
@@ -16,24 +17,9 @@ import {
 } from "@/lib/productivity/streaks";
 import type { HabitDetailDTO, HabitDTO } from "@/types/productivity";
 
-/**
- * Fetch all habits for a user with schedules, streak stats, pause state,
- * reminder config, and completion history.
- */
-export async function getHabitsWithStats(
-  userId: string,
-  timezone: string,
-  includeInactive = false
-): Promise<HabitDTO[]> {
-  const todayStr = getLocalTodayStr(timezone);
-  const last7Start = shiftDateStr(todayStr, -6);
-  const last7Days = listDateStrRange(last7Start, todayStr);
-
-  const habits = await db.habit.findMany({
-    where: {
-      userId,
-      ...(includeInactive ? {} : { isActive: true }),
-    },
+const getCachedUserHabitRows = perRequestCache(async (userId: string) => {
+  return db.habit.findMany({
+    where: { userId },
     include: {
       schedules: {
         select: { dayOfWeek: true },
@@ -46,6 +32,25 @@ export async function getHabitsWithStats(
     },
     orderBy: [{ isActive: "desc" }, { isPaused: "asc" }, { createdAt: "asc" }],
   });
+});
+
+/**
+ * Fetch all habits for a user with schedules, streak stats, pause state,
+ * reminder config, and completion history.
+ */
+export const getHabitsWithStats = perRequestCache(async function getHabitsWithStats(
+  userId: string,
+  timezone: string,
+  includeInactive = false
+): Promise<HabitDTO[]> {
+  const todayStr = getLocalTodayStr(timezone);
+  const last7Start = shiftDateStr(todayStr, -6);
+  const last7Days = listDateStrRange(last7Start, todayStr);
+
+  const allHabits = await getCachedUserHabitRows(userId);
+  const habits = includeInactive
+    ? allHabits
+    : allHabits.filter((h) => h.isActive);
 
   return habits.map((habit) => {
     const scheduleDays = habit.schedules.map((s) => s.dayOfWeek);
@@ -89,7 +94,7 @@ export async function getHabitsWithStats(
       updatedAt: habit.updatedAt.toISOString(),
     };
   });
-}
+});
 
 /**
  * Fetch a single habit owned by userId with full completion log and linked goals.

@@ -10,14 +10,12 @@ import {
   localDateRangeToUtc,
   parseLocalDateStr,
   shiftDateStr,
-  storageDateToLocalDateStr,
 } from "@/lib/productivity/dates";
 import {
-  calculateHabitStreaks,
   isHabitPausedOnDateStr,
   isHabitScheduledOnDateStr,
-  normalizePausedRanges,
 } from "@/lib/productivity/streaks";
+import { getHabitsWithStats } from "@/lib/productivity/habits";
 import { DEFAULT_HABIT_COLOR } from "@/lib/productivity/habit-colors";
 import type {
   DailyCompletionTrendPoint,
@@ -42,14 +40,7 @@ export async function getProductivityAnalytics(
   const { utcFrom, utcTo } = localDateRangeToUtc(startStr, todayStr, timezone);
 
   const [habits, scheduleItems, journalEntries, goals] = await Promise.all([
-    db.habit.findMany({
-      where: { userId, isActive: true },
-      include: {
-        schedules: { select: { dayOfWeek: true } },
-        completions: { select: { completedOn: true } },
-      },
-      orderBy: { createdAt: "asc" },
-    }),
+    getHabitsWithStats(userId, timezone, false),
     db.scheduleItem.findMany({
       where: {
         userId,
@@ -70,32 +61,17 @@ export async function getProductivityAnalytics(
     }),
   ]);
 
-  // Precompute per-habit date sets and streaks
-  const habitData = habits.map((habit) => {
-    const scheduleDays = habit.schedules.map((s) => s.dayOfWeek);
-    const pausedRanges = normalizePausedRanges(habit.pausedRanges);
-    const completedDateStrs = habit.completions.map((c) =>
-      storageDateToLocalDateStr(c.completedOn, timezone)
-    );
-    const completedSet = new Set(completedDateStrs);
-    const stats = calculateHabitStreaks({
-      scheduleDays,
-      completedDateStrs,
-      todayStr,
-      pausedRanges,
-      isPaused: habit.isPaused,
-    });
-    return {
-      id: habit.id,
-      name: habit.name,
-      color: habit.color ?? DEFAULT_HABIT_COLOR,
-      scheduleDays,
-      pausedRanges,
-      isPaused: habit.isPaused,
-      completedSet,
-      stats,
-    };
-  });
+  // Precompute per-habit date sets using cached HabitDTOs
+  const habitData = habits.map((habit) => ({
+    id: habit.id,
+    name: habit.name,
+    color: habit.color ?? DEFAULT_HABIT_COLOR,
+    scheduleDays: habit.scheduleDays,
+    pausedRanges: habit.pausedRanges,
+    isPaused: habit.isPaused,
+    completedSet: new Set(habit.completedDates),
+    stats: habit.stats,
+  }));
 
   // Daily trend
   let totalScheduledInPeriod = 0;

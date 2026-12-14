@@ -1,17 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  Cell,
-} from "recharts";
 import {
   Flame,
   TrendingUp,
@@ -27,6 +18,13 @@ import { Progress } from "@/components/ui/progress";
 import { ConsistencyChart } from "@/components/dashboard/consistency-chart";
 import type { ProductivityAnalyticsDTO } from "@/types/productivity";
 
+const HabitBreakdownChart = dynamic(() => import("./habit-breakdown-chart"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[260px] w-full animate-pulse rounded-lg bg-[#11151B]" />
+  ),
+});
+
 interface AnalyticsClientProps {
   initialAnalytics: ProductivityAnalyticsDTO;
 }
@@ -36,11 +34,6 @@ export function AnalyticsClient({ initialAnalytics }: AnalyticsClientProps) {
     useState<ProductivityAnalyticsDTO>(initialAnalytics);
   const [days, setDays] = useState<string>(String(initialAnalytics.days));
   const [loading, setLoading] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   async function handleRangeChange(nextDays: string) {
     setDays(nextDays);
@@ -177,58 +170,12 @@ export function AnalyticsClient({ initialAnalytics }: AnalyticsClientProps) {
             <CardTitle className="text-base">Habit Comparison (%)</CardTitle>
           </CardHeader>
           <CardContent>
-            {!mounted ? (
-              <div className="h-[260px] w-full animate-pulse rounded-lg bg-[#11151B]" />
-            ) : analytics.habitBreakdown.length === 0 ? (
+            {analytics.habitBreakdown.length === 0 ? (
               <div className="flex h-[260px] items-center justify-center rounded-lg bg-[#11151B] text-sm text-[#4A5568]">
                 No active habits to compare
               </div>
             ) : (
-              <div style={{ width: "100%", height: 260 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={analytics.habitBreakdown}
-                    layout="vertical"
-                    margin={{ top: 4, right: 16, left: 8, bottom: 4 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke="#1E2630"
-                      horizontal={false}
-                    />
-                    <XAxis
-                      type="number"
-                      domain={[0, 100]}
-                      stroke="#4A5568"
-                      fontSize={11}
-                      tickFormatter={(v) => `${v}%`}
-                    />
-                    <YAxis
-                      type="category"
-                      dataKey="name"
-                      width={110}
-                      stroke="#A0ADB8"
-                      fontSize={11}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#11151B",
-                        borderColor: "#1E2630",
-                        borderRadius: "8px",
-                        color: "#E2E8F0",
-                        fontSize: "12px",
-                      }}
-                      formatter={(val) => [`${val ?? 0}%`, "Rate"]}
-                    />
-                    <Bar dataKey="completionRate" radius={[0, 4, 4, 0]}>
-                      {analytics.habitBreakdown.map((entry) => (
-                        <Cell key={entry.id} fill={entry.color} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              <HabitBreakdownChart data={analytics.habitBreakdown} />
             )}
           </CardContent>
         </Card>

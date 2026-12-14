@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requireAuth } from "@/lib/auth-helpers";
-import { db } from "@/lib/db";
+import { getCachedUserSettings } from "@/lib/user-settings";
 import { getLocalTodayStr } from "@/lib/productivity/dates";
 import {
   getSerializedBudgets,
@@ -14,15 +14,7 @@ export const metadata: Metadata = {
 
 export default async function BudgetsPage() {
   const user = await requireAuth();
-
-  const settings = await db.userSettings.findUnique({
-    where: { userId: user.id },
-    select: {
-      currency: true,
-      timezone: true,
-      budgetWarningThreshold: true,
-    },
-  });
+  const settings = await getCachedUserSettings(user.id);
 
   const currency = settings?.currency ?? "INR";
   const timezone = settings?.timezone ?? "Asia/Kolkata";

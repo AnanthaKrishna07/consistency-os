@@ -86,25 +86,30 @@ export async function getUserCategories(
   userId: string,
   options: { type?: TransactionType; includeArchived?: boolean } = {}
 ): Promise<CategoryDTO[]> {
-  await seedDefaultCategoriesIfNeeded(userId);
-
-  const rows = await db.financialCategory.findMany({
-    where: {
-      OR: [{ userId }, { userId: null }],
-      ...(options.type ? { type: options.type } : {}),
-      ...(options.includeArchived ? {} : { isArchived: false }),
-    },
-    include: {
-      _count: {
-        select: {
-          transactions: {
-            where: { userId },
+  const fetchRows = () =>
+    db.financialCategory.findMany({
+      where: {
+        OR: [{ userId }, { userId: null }],
+        ...(options.type ? { type: options.type } : {}),
+        ...(options.includeArchived ? {} : { isArchived: false }),
+      },
+      include: {
+        _count: {
+          select: {
+            transactions: {
+              where: { userId },
+            },
           },
         },
       },
-    },
-    orderBy: [{ type: "asc" }, { isDefault: "desc" }, { name: "asc" }],
-  });
+      orderBy: [{ type: "asc" }, { isDefault: "desc" }, { name: "asc" }],
+    });
+
+  let rows = await fetchRows();
+  if (!rows.some((c) => c.userId === userId && c.isDefault)) {
+    await seedDefaultCategoriesIfNeeded(userId);
+    rows = await fetchRows();
+  }
 
   return rows.map((c) => {
     const appearance = getCategoryAppearance(c.name, c.type, c.icon, c.color);

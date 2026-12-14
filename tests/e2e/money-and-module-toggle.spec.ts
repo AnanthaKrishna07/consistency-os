@@ -97,22 +97,29 @@ test.describe("Money Tracker & Non-Destructive Module Toggle", () => {
           res.url().includes("/api/money/transactions") &&
           res.request().method() === "POST"
       ),
-      page.getByRole("button", { name: "Save Transaction" }).click(),
+      page.getByRole("button", { name: "Save Transaction", exact: true }).click(),
     ]);
+    await page.waitForLoadState("networkidle");
 
     const txRow = page.getByRole("button", { name: new RegExp(tempTitle) });
     await expect(txRow).toBeVisible();
     await txRow.click();
-    await page.getByRole("button", { name: "Delete transaction" }).click();
+    await page.getByRole("button", { name: "Delete transaction", exact: true }).click();
+    const confirmDeleteBtn = page.getByRole("button", {
+      name: "Delete Transaction",
+      exact: true,
+    });
+    await expect(confirmDeleteBtn).toBeVisible();
     await Promise.all([
       page.waitForResponse(
         (res) =>
           res.url().includes("/api/money/transactions/") &&
           res.request().method() === "DELETE"
       ),
-      page.getByRole("button", { name: "Delete Transaction" }).click(),
+      confirmDeleteBtn.click(),
     ]);
     await expect(txRow).toHaveCount(0);
+    await page.waitForLoadState("networkidle");
 
     // Disable Money Tracker and wait for server-refreshed nav to hide Money links
     await page.goto("/settings/modules");

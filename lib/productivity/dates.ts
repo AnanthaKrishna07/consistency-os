@@ -7,9 +7,9 @@
  * (matching prisma/seed.ts).
  */
 
-import { db } from "@/lib/db";
 import { toZonedTime, fromZonedTime } from "date-fns-tz";
 import { addDays, endOfDay, format, startOfDay, subDays } from "date-fns";
+import { getCachedUserTimezone } from "@/lib/user-settings";
 
 export const DEFAULT_TIMEZONE = "Asia/Kolkata";
 
@@ -17,11 +17,7 @@ export const DEFAULT_TIMEZONE = "Asia/Kolkata";
  * Fetch the user's configured timezone from UserSettings, falling back to DEFAULT_TIMEZONE.
  */
 export async function getUserTimezone(userId: string): Promise<string> {
-  const settings = await db.userSettings.findUnique({
-    where: { userId },
-    select: { timezone: true },
-  });
-  return settings?.timezone || DEFAULT_TIMEZONE;
+  return getCachedUserTimezone(userId);
 }
 
 /**

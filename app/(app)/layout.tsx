@@ -16,6 +16,8 @@ import {
   localDateStrToStorageDate,
 } from "@/lib/productivity/dates";
 
+import { getCachedUserSettings } from "@/lib/user-settings";
+
 export default async function AppLayout({
   children,
 }: {
@@ -24,10 +26,8 @@ export default async function AppLayout({
   // Redirect to /login if not authenticated
   const user = await requireAuth();
 
-  // Fetch user settings for sidebar and module visibility
-  const settings = await db.userSettings.findUnique({
-    where: { userId: user.id },
-  });
+  // Fetch user settings (cached per-request across layout + child pages)
+  const settings = await getCachedUserSettings(user.id);
 
   const moneyEnabled = settings?.moneyTrackerEnabled ?? false;
   const timezone = settings?.timezone || DEFAULT_TIMEZONE;

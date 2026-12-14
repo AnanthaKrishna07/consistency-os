@@ -22,6 +22,11 @@ const nextConfig: NextConfig = {
     formats: ["image/avif", "image/webp"],
   },
 
+  // Optimise barrel imports for large icon, chart, and date libraries
+  experimental: {
+    optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
+  },
+
   // Suppress specific build warnings from known-good packages
   typescript: {
     ignoreBuildErrors: false,

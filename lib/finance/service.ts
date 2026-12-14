@@ -351,45 +351,76 @@ export async function getMonthlyTrend(
   months: number,
   timezone: string
 ): Promise<MonthlyTrend[]> {
+  if (months <= 0) return [];
+
   const now = toZonedTime(new Date(), timezone);
-  const result: MonthlyTrend[] = [];
+  const buckets: Array<{
+    period: string;
+    label: string;
+    income: Decimal;
+    expenses: Decimal;
+  }> = [];
+  const bucketMap = new Map<
+    string,
+    { period: string; label: string; income: Decimal; expenses: Decimal }
+  >();
 
   for (let i = months - 1; i >= 0; i--) {
     const monthDate = subMonths(now, i);
     const period = format(monthDate, "yyyy-MM");
-    const { utcFrom, utcTo } = periodToUtcRange(period, timezone);
-
-    const rows = await db.financialTransaction.groupBy({
-      by: ["type"],
-      where: {
-        userId,
-        occurredAt: { gte: utcFrom, lte: utcTo },
-      },
-      _sum: { amount: true },
-    });
-
-    let income = new Decimal(0);
-    let expenses = new Decimal(0);
-
-    for (const row of rows) {
-      if (row.type === "INCOME") income = toDecimal(row._sum.amount ?? 0);
-      else expenses = toDecimal(row._sum.amount ?? 0);
-    }
-
-    const savings = subtractDecimals(income, expenses);
-    const savingsRate = calculatePercentage(savings, income);
-
-    result.push({
-      month: period,
+    const bucket = {
+      period,
       label: format(monthDate, "MMM yyyy"),
-      income,
-      expenses,
-      savings,
-      savingsRate,
-    });
+      income: new Decimal(0),
+      expenses: new Decimal(0),
+    };
+    buckets.push(bucket);
+    bucketMap.set(period, bucket);
   }
 
-  return result;
+  const { utcFrom } = periodToUtcRange(buckets[0].period, timezone);
+  const { utcTo } = periodToUtcRange(
+    buckets[buckets.length - 1].period,
+    timezone
+  );
+
+  // Single bounded query across all requested months instead of N sequential groupBys
+  const rows = await db.financialTransaction.findMany({
+    where: {
+      userId,
+      occurredAt: { gte: utcFrom, lte: utcTo },
+    },
+    select: {
+      type: true,
+      amount: true,
+      occurredAt: true,
+    },
+  });
+
+  for (const row of rows) {
+    const period = format(toZonedTime(row.occurredAt, timezone), "yyyy-MM");
+    const bucket = bucketMap.get(period);
+    if (!bucket) continue;
+    const amt = toDecimal(row.amount);
+    if (row.type === "INCOME") {
+      bucket.income = addDecimals(bucket.income, amt);
+    } else {
+      bucket.expenses = addDecimals(bucket.expenses, amt);
+    }
+  }
+
+  return buckets.map((b) => {
+    const savings = subtractDecimals(b.income, b.expenses);
+    const savingsRate = calculatePercentage(savings, b.income);
+    return {
+      month: b.period,
+      label: b.label,
+      income: b.income,
+      expenses: b.expenses,
+      savings,
+      savingsRate,
+    };
+  });
 }
 
 // ============================================================

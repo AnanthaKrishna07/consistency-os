@@ -3,68 +3,46 @@
  */
 
 import { db } from "@/lib/db";
-import {
-  getLocalTodayStr,
-  storageDateToLocalDateStr,
-} from "@/lib/productivity/dates";
-import {
-  calculateHabitStreaks,
-  normalizePausedRanges,
-} from "@/lib/productivity/streaks";
+import { getHabitsWithStats } from "@/lib/productivity/habits";
 import type { GoalDTO, GoalLinkedHabitDTO } from "@/types/productivity";
 
 /**
  * Fetch all goals for a user, including linked habits and derived 30-day
- * habit consistency progress.
+ * habit consistency progress. Reuses per-request cached habit data so Goals +
+ * Habits + Analytics do not query habit schedules/completions redundantly.
  */
 export async function getGoalsWithProgress(
   userId: string,
   timezone: string
 ): Promise<GoalDTO[]> {
-  const todayStr = getLocalTodayStr(timezone);
-
-  const goals = await db.goal.findMany({
-    where: { userId },
-    include: {
-      goalHabits: {
-        include: {
-          habit: {
-            include: {
-              schedules: { select: { dayOfWeek: true } },
-              completions: { select: { completedOn: true } },
-            },
-          },
+  const [goals, allHabits] = await Promise.all([
+    db.goal.findMany({
+      where: { userId },
+      include: {
+        goalHabits: {
+          select: { habitId: true },
         },
       },
-    },
-    orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
-  });
+      orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
+    }),
+    getHabitsWithStats(userId, timezone, true),
+  ]);
+
+  const habitMap = new Map(allHabits.map((h) => [h.id, h]));
 
   return goals.map((goal) => {
-    const linkedHabits: GoalLinkedHabitDTO[] = goal.goalHabits.map(
-      ({ habit }) => {
-        const scheduleDays = habit.schedules.map((s) => s.dayOfWeek);
-        const pausedRanges = normalizePausedRanges(habit.pausedRanges);
-        const completedDateStrs = habit.completions.map((c) =>
-          storageDateToLocalDateStr(c.completedOn, timezone)
-        );
-        const stats = calculateHabitStreaks({
-          scheduleDays,
-          completedDateStrs,
-          todayStr,
-          pausedRanges,
-          isPaused: habit.isPaused,
-        });
-
-        return {
-          id: habit.id,
-          name: habit.name,
-          color: habit.color,
-          currentStreak: stats.currentStreak,
-          completionRate30d: stats.completionRate30d,
-        };
-      }
-    );
+    const linkedHabits: GoalLinkedHabitDTO[] = [];
+    for (const { habitId } of goal.goalHabits) {
+      const habit = habitMap.get(habitId);
+      if (!habit) continue;
+      linkedHabits.push({
+        id: habit.id,
+        name: habit.name,
+        color: habit.color,
+        currentStreak: habit.stats.currentStreak,
+        completionRate30d: habit.stats.completionRate30d,
+      });
+    }
 
     const consistencyRate =
       goal.status === "COMPLETED"

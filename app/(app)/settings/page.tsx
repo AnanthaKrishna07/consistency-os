@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { requireAuth } from "@/lib/auth-helpers";
 import { db } from "@/lib/db";
+import { getCachedUserSettings } from "@/lib/user-settings";
 import { SettingsClient } from "@/components/settings/settings-client";
 
 export const metadata: Metadata = {
@@ -15,9 +16,7 @@ export default async function SettingsPage() {
       where: { id: user.id },
       select: { id: true, name: true, email: true },
     }),
-    db.userSettings.findUnique({
-      where: { userId: user.id },
-    }),
+    getCachedUserSettings(user.id),
   ]);
 
   const settings =

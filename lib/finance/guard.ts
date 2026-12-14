@@ -9,16 +9,13 @@
 
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { getCachedUserSettings } from "@/lib/user-settings";
 
 /**
  * Check whether Money Tracker is enabled for a given user.
  */
 export async function isMoneyTrackerEnabled(userId: string): Promise<boolean> {
-  const settings = await db.userSettings.findUnique({
-    where: { userId },
-    select: { moneyTrackerEnabled: true },
-  });
+  const settings = await getCachedUserSettings(userId);
   return settings?.moneyTrackerEnabled ?? false;
 }
 

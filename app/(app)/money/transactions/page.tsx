@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { endOfMonth, format, startOfMonth } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
 import { requireAuth } from "@/lib/auth-helpers";
-import { db } from "@/lib/db";
+import { getCachedUserSettings } from "@/lib/user-settings";
 import {
   getFilteredTransactions,
   getUserCategories,
@@ -28,13 +28,8 @@ interface TransactionsPageProps {
 export default async function TransactionsPage({
   searchParams,
 }: TransactionsPageProps) {
-  const user = await requireAuth();
-  const qp = await searchParams;
-
-  const settings = await db.userSettings.findUnique({
-    where: { userId: user.id },
-    select: { currency: true, timezone: true },
-  });
+  const [user, qp] = await Promise.all([requireAuth(), searchParams]);
+  const settings = await getCachedUserSettings(user.id);
 
   const currency = settings?.currency ?? "INR";
   const timezone = settings?.timezone ?? "Asia/Kolkata";

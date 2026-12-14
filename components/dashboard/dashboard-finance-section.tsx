@@ -1,16 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
 import {
   ArrowUpRight,
   ArrowDownRight,
@@ -21,12 +12,15 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import {
-  currencyLocale,
-  formatCompactCurrency,
-  formatCurrency,
-} from "@/lib/finance/decimal";
+import { currencyLocale, formatCurrency } from "@/lib/finance/decimal";
 import type { DashboardFinanceSummaryDTO } from "@/types/money";
+
+const DashboardSpendChart = dynamic(() => import("./dashboard-spend-chart"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[180px] w-full animate-pulse rounded-lg bg-[#11151B]" />
+  ),
+});
 
 interface DashboardFinanceSectionProps {
   financeSummary: DashboardFinanceSummaryDTO | null;
@@ -35,11 +29,6 @@ interface DashboardFinanceSectionProps {
 export function DashboardFinanceSection({
   financeSummary,
 }: DashboardFinanceSectionProps) {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   if (!financeSummary) return null;
 
@@ -201,65 +190,11 @@ export function DashboardFinanceSection({
             </Link>
           </CardHeader>
           <CardContent>
-            {!mounted ? (
-              <div className="h-[180px] w-full animate-pulse rounded-lg bg-[#11151B]" />
-            ) : (
-              <div style={{ width: "100%", height: 180 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={financeSummary.miniChart}
-                    margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient id="dashSpend" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#9370FF" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#9370FF" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke="#1E2630"
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="label"
-                      stroke="#4A5568"
-                      fontSize={10}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      stroke="#4A5568"
-                      fontSize={10}
-                      tickLine={false}
-                      width={52}
-                      tickFormatter={(v) =>
-                        formatCompactCurrency(Number(v ?? 0), currency, locale)
-                      }
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#11151B",
-                        borderColor: "#1E2630",
-                        borderRadius: "8px",
-                        color: "#E2E8F0",
-                        fontSize: "12px",
-                      }}
-                      formatter={(val) => [
-                        formatCurrency(Number(val ?? 0), currency, locale),
-                        "Spent",
-                      ]}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="numericAmount"
-                      stroke="#9370FF"
-                      strokeWidth={2}
-                      fill="url(#dashSpend)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            )}
+            <DashboardSpendChart
+              data={financeSummary.miniChart}
+              currency={currency}
+              locale={locale}
+            />
           </CardContent>
         </Card>
       )}

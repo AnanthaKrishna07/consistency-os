@@ -1,19 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { addMonths, format, subMonths } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -36,12 +27,14 @@ import {
   PAYMENT_METHOD_LABELS,
   TransactionFormDialog,
 } from "./transaction-form-dialog";
-import {
-  currencyLocale,
-  formatCompactCurrency,
-  formatCurrency,
-  toDecimal,
-} from "@/lib/finance/decimal";
+import { currencyLocale, formatCurrency, toDecimal } from "@/lib/finance/decimal";
+
+const OverviewSpendChart = dynamic(() => import("./overview-spend-chart"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[220px] w-full animate-pulse rounded-xl bg-[#142033]/50" />
+  ),
+});
 import { cn } from "@/lib/utils";
 import type {
   CategoryDTO,
@@ -86,7 +79,6 @@ export function MoneyOverviewClient({
   currency,
   timezone,
 }: MoneyOverviewClientProps) {
-  const router = useRouter();
   const locale = currencyLocale(currency);
 
   const [overview, setOverview] = useState<MoneyOverviewDTO>(initialOverview);
@@ -95,12 +87,7 @@ export function MoneyOverviewClient({
   const [txDialogOpen, setTxDialogOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionDTO | null>(null);
   const [budgetDialogOpen, setBudgetDialogOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   async function refreshOverview(overrides?: {
     period?: string;
@@ -449,9 +436,7 @@ export function MoneyOverviewClient({
           </div>
 
           <div className="mt-4">
-            {!mounted ? (
-              <div className="h-[220px] w-full animate-pulse rounded-xl bg-[#142033]/50" />
-            ) : !hasAnyTrendSpend ? (
+            {!hasAnyTrendSpend ? (
               <div className="flex h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-[#26344A] p-6 text-center">
                 <p className="text-sm font-medium text-[#E7EDF8]">
                   No spending recorded in this period
@@ -462,61 +447,11 @@ export function MoneyOverviewClient({
                 </p>
               </div>
             ) : (
-              <div style={{ width: "100%", height: 220 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={overview.spendingTrend}
-                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient id="overviewSpend" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#80ABF5" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#80ABF5" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke="#26344A"
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="label"
-                      stroke="#9AA8BE"
-                      fontSize={11}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      stroke="#9AA8BE"
-                      fontSize={11}
-                      tickLine={false}
-                      width={56}
-                      tickFormatter={(v) =>
-                        formatCompactCurrency(Number(v ?? 0), currency, locale)
-                      }
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#0A101C",
-                        borderColor: "#26344A",
-                        borderRadius: "10px",
-                        color: "#E7EDF8",
-                        fontSize: "12px",
-                      }}
-                      formatter={(val) => [
-                        formatCurrency(Number(val ?? 0), currency, locale),
-                        "Money Spent",
-                      ]}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="numericAmount"
-                      stroke="#A9C9FF"
-                      strokeWidth={2}
-                      fill="url(#overviewSpend)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
+              <OverviewSpendChart
+                data={overview.spendingTrend}
+                currency={currency}
+                locale={locale}
+              />
             )}
           </div>
         </section>
@@ -638,7 +573,6 @@ export function MoneyOverviewClient({
         }
         onSaved={() => {
           void refreshOverview();
-          router.refresh();
         }}
       />
 
@@ -658,7 +592,6 @@ export function MoneyOverviewClient({
         currency={currency}
         onSaved={() => {
           void refreshOverview();
-          router.refresh();
         }}
       />
     </div>

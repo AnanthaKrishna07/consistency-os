@@ -28,18 +28,12 @@ export const metadata: Metadata = {
   title: "Dashboard",
 };
 
+import { getCachedUserSettings } from "@/lib/user-settings";
+
 export default async function DashboardPage() {
   const user = await requireAuth();
 
-  const settings = await db.userSettings.findUnique({
-    where: { userId: user.id },
-    select: {
-      timezone: true,
-      currency: true,
-      moneyTrackerEnabled: true,
-      dashboardFinanceWidgets: true,
-    },
-  });
+  const settings = await getCachedUserSettings(user.id);
 
   const timezone = settings?.timezone || DEFAULT_TIMEZONE;
   const currency = settings?.currency || "INR";
