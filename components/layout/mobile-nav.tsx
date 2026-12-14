@@ -10,31 +10,25 @@ import {
   Settings,
   type LucideIcon,
 } from "lucide-react";
+import { getMobileBottomNav } from "@/lib/navigation";
+import type { NavIconName } from "./nav-item";
 import { cn } from "@/lib/utils";
 
 interface MobileNavProps {
   moneyEnabled: boolean;
 }
 
-interface MobileNavItem {
-  href: string;
-  icon: LucideIcon;
-  label: string;
-  exact?: boolean;
-}
+const MOBILE_ICON_MAP: Partial<Record<NavIconName, LucideIcon>> = {
+  LayoutDashboard,
+  Target,
+  Wallet,
+  Trophy,
+  Settings,
+};
 
 export function MobileNav({ moneyEnabled }: MobileNavProps) {
   const pathname = usePathname();
-
-  const items: MobileNavItem[] = [
-    { href: "/dashboard", icon: LayoutDashboard, label: "Home", exact: true },
-    { href: "/habits", icon: Target, label: "Habit" },
-    ...(moneyEnabled
-      ? [{ href: "/money", icon: Wallet, label: "Money" }]
-      : []),
-    { href: "/goals", icon: Trophy, label: "Goal" },
-    { href: "/settings", icon: Settings, label: "Settings" },
-  ];
+  const items = getMobileBottomNav(moneyEnabled);
 
   return (
     <nav
@@ -42,7 +36,8 @@ export function MobileNav({ moneyEnabled }: MobileNavProps) {
       className="fixed bottom-0 left-0 right-0 z-50 flex border-t border-[#1E2630] bg-[#11151B]/95 backdrop-blur-md md:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      {items.map(({ href, icon: Icon, label, exact }) => {
+      {items.map(({ href, iconName, label, exact }) => {
+        const Icon = MOBILE_ICON_MAP[iconName] ?? LayoutDashboard;
         const isActive = exact
           ? pathname === href
           : pathname === href || pathname.startsWith(`${href}/`);

@@ -38,6 +38,19 @@ test.describe("Auth & Productivity Module", () => {
       const mobileNav = page.locator('nav[aria-label="Mobile navigation"]');
       await expect(mobileNav).toBeVisible();
       await expect(mobileNav.getByText("Journal")).toHaveCount(0);
+
+      // Verify hamburger drawer opens, shows sections, navigates to Journal, and closes
+      await page.getByRole("button", { name: "Open navigation menu" }).click();
+      const drawer = page.locator("#mobile-navigation-drawer");
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByText("Daily Activities")).toBeVisible();
+      await drawer.locator('a[href="/journal"]').click();
+      await page.waitForURL("**/journal", { timeout: 15_000 });
+      await expect(drawer).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "Personal Journal" })
+      ).toBeVisible();
+      await page.waitForLoadState("networkidle");
     } else {
       const aside = page.locator("aside");
       await expect(aside).toBeVisible();

@@ -7,8 +7,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Calendar,
-  ChevronDown,
-  ChevronUp,
   Loader2,
   Trash2,
 } from "lucide-react";
@@ -31,7 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CategoryIcon } from "./category-badge";
-import { currencyLocale } from "@/lib/finance/decimal";
+import { currencyLocale, formatCurrency } from "@/lib/finance/decimal";
 import { cn } from "@/lib/utils";
 import type { CategoryDTO, TransactionDTO } from "@/types/money";
 import type { PaymentMethod, TransactionType } from "@prisma/client";
@@ -81,6 +79,7 @@ export function TransactionFormDialog({
   onSaved,
 }: TransactionFormDialogProps) {
   const isEditing = !!transaction;
+  const locale = currencyLocale(currency);
   const symbol = getCurrencySymbol(currency);
 
   const [type, setType] = useState<TransactionType>(defaultType);
@@ -93,7 +92,6 @@ export function TransactionFormDialog({
   const [timeStr, setTimeStr] = useState("");
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
-  const [showMore, setShowMore] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState("");
@@ -108,6 +106,13 @@ export function TransactionFormDialog({
     activeCategoriesForType.find((c) => c.id === categoryId) ??
     categories.find((c) => c.id === categoryId) ??
     null;
+
+  const trimmedAmount = amount.trim();
+  const isValidPositiveAmount =
+    /^\d+(\.\d{1,2})?$/.test(trimmedAmount) && parseFloat(trimmedAmount) > 0;
+  const formattedPreview = isValidPositiveAmount
+    ? formatCurrency(trimmedAmount, currency, locale)
+    : null;
 
   useEffect(() => {
     if (!open) return;
@@ -126,7 +131,6 @@ export function TransactionFormDialog({
       setTimeStr(format(zoned, "HH:mm"));
       setDescription(transaction.description ?? "");
       setNotes(transaction.notes ?? "");
-      setShowMore(Boolean(transaction.description || transaction.notes));
     } else {
       const nextType = defaultType;
       setType(nextType);
@@ -142,7 +146,6 @@ export function TransactionFormDialog({
       setTimeStr(format(nowZoned, "HH:mm"));
       setDescription("");
       setNotes("");
-      setShowMore(false);
     }
   }, [
     open,
@@ -189,12 +192,10 @@ export function TransactionFormDialog({
     e.preventDefault();
     setError(null);
 
-    const normalizedAmount = amount.trim();
-    if (
-      !/^\d+(\.\d{1,2})?$/.test(normalizedAmount) ||
-      parseFloat(normalizedAmount) <= 0
-    ) {
-      setError("Enter a valid positive amount (e.g., 250 or 1250.50).");
+    if (!isValidPositiveAmount) {
+      setError(
+        `Enter a valid positive amount (e.g., ${symbol}250 or ${symbol}1250.50).`
+      );
       return;
     }
 
@@ -204,7 +205,7 @@ export function TransactionFormDialog({
     }
 
     if (!title.trim()) {
-      setError("Please enter a short name for this transaction.");
+      setError("Please enter a short description or title.");
       return;
     }
 
@@ -225,28 +226,17 @@ export function TransactionFormDialog({
         : "/api/money/transactions";
       const method = isEditing ? "PATCH" : "POST";
 
-      const payload = isEditing
-        ? {
-            title: title.trim(),
-            amount: normalizedAmount,
-            type,
-            categoryId,
-            paymentMethod,
-            occurredAt: occurredIso,
-            description: description.trim() || null,
-            notes: notes.trim() || null,
-          }
-        : {
-            title: title.trim(),
-            amount: normalizedAmount,
-            type,
-            categoryId,
-            paymentMethod,
-            occurredAt: occurredIso,
-            description: description.trim() || null,
-            notes: notes.trim() || null,
-            idempotencyKey,
-          };
+      const payload = {
+        title: title.trim(),
+        amount: trimmedAmount,
+        type,
+        categoryId,
+        paymentMethod,
+        occurredAt: occurredIso,
+        description: description.trim() || null,
+        notes: notes.trim() || null,
+        ...(isEditing ? {} : { idempotencyKey }),
+      };
 
       const res = await fetch(url, {
         method,
@@ -274,8 +264,9 @@ export function TransactionFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto border-[#26344A] bg-[#0A101C] sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden border-[#26344A] bg-[#0A101C] p-0 sm:max-w-[500px]">
+        {/* Pinned Header */}
+        <DialogHeader className="shrink-0 border-b border-[#26344A] px-5 py-4 pr-12">
           <DialogTitle className="text-[#E7EDF8]">
             {isEditing ? "Edit Transaction" : "Add Transaction"}
           </DialogTitle>
@@ -285,274 +276,256 @@ export function TransactionFormDialog({
         </DialogHeader>
 
         {confirmDelete ? (
-          <div className="space-y-4 rounded-xl border border-[#F08080]/40 bg-[#F08080]/10 p-4">
-            <p className="text-sm font-medium text-[#E7EDF8]">
-              Delete &ldquo;{transaction?.title}&rdquo;?
-            </p>
-            <p className="text-xs text-[#9AA8BE]">
-              This will permanently remove the entry and recalculate your totals
-              and budgets.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={deleting}
-                onClick={() => setConfirmDelete(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                disabled={deleting}
-                onClick={() => void handleDelete()}
-              >
-                {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
-                Delete Transaction
-              </Button>
+          <div className="p-5">
+            <div className="space-y-4 rounded-xl border border-[#F08080]/40 bg-[#F08080]/10 p-4">
+              <p className="text-sm font-medium text-[#E7EDF8]">
+                Delete &ldquo;{transaction?.title}&rdquo;?
+              </p>
+              <p className="text-xs text-[#9AA8BE]">
+                This will permanently remove the entry and recalculate your
+                totals and budgets.
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={deleting}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={deleting}
+                  onClick={() => void handleDelete()}
+                >
+                  {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Delete Transaction
+                </Button>
+              </div>
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && (
-              <div className="rounded-lg border border-[#F08080]/40 bg-[#F08080]/10 px-3 py-2 text-sm text-[#F08080]">
-                {error}
-              </div>
-            )}
-
-            {/* 1. Large Money Spent / Money Received Buttons */}
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleTypeChange("EXPENSE")}
-                className={cn(
-                  "flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all",
-                  type === "EXPENSE"
-                    ? "border-[#F08080] bg-[#F08080]/15 text-[#F08080]"
-                    : "border-[#26344A] bg-[#142033]/60 text-[#9AA8BE] hover:text-[#E7EDF8]"
-                )}
-              >
-                <ArrowDownRight className="h-4 w-4" />
-                Money Spent
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTypeChange("INCOME")}
-                className={cn(
-                  "flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition-all",
-                  type === "INCOME"
-                    ? "border-[#55D99A] bg-[#55D99A]/15 text-[#55D99A]"
-                    : "border-[#26344A] bg-[#142033]/60 text-[#9AA8BE] hover:text-[#E7EDF8]"
-                )}
-              >
-                <ArrowUpRight className="h-4 w-4" />
-                Money Received
-              </button>
-            </div>
-
-            {/* 2. Prominent Hero Amount + Selected Category Header (modeled on model.pdf p3/4) */}
-            <div className="flex items-center justify-between gap-4 rounded-2xl border border-[#26344A] bg-[#142033] px-4 py-4">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <CategoryIcon
-                  icon={selectedCategory?.icon}
-                  color={selectedCategory?.color}
-                  size="lg"
-                />
-                <div className="min-w-0">
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-[#9AA8BE]">
-                    Category
-                  </p>
-                  <p className="truncate text-sm font-semibold text-[#E7EDF8]">
-                    {selectedCategory?.name ?? "Choose below"}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-baseline justify-end gap-1 min-w-0">
-                <span
+          <form
+            onSubmit={handleSubmit}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
+            {/* Scrollable Predictable Form Body */}
+            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              {/* 1. Transaction Type */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleTypeChange("EXPENSE")}
                   className={cn(
-                    "text-2xl font-bold",
-                    type === "INCOME" ? "text-[#55D99A]" : "text-[#E7EDF8]"
+                    "flex h-10 items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition-colors",
+                    type === "EXPENSE"
+                      ? "border-[#F08080] bg-[#F08080]/15 text-[#F08080]"
+                      : "border-[#26344A] bg-[#142033]/60 text-[#9AA8BE] hover:text-[#E7EDF8]"
                   )}
                 >
-                  {symbol}
-                </span>
-                <input
-                  id="tx-amount"
-                  aria-label={`Amount (${currency})`}
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="0"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  required
-                  className="w-28 sm:w-36 bg-transparent text-right text-3xl sm:text-4xl font-bold text-[#E7EDF8] placeholder:text-[#4A5568] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* 3. Visual Category Picker */}
-            <div className="space-y-2">
-              <Label className="text-xs font-medium text-[#9AA8BE]">
-                Choose a Category
-              </Label>
-              <div className="grid max-h-40 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4">
-                {activeCategoriesForType.map((cat) => {
-                  const selected = cat.id === categoryId;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setCategoryId(cat.id)}
-                      className={cn(
-                        "flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2 text-center transition-all",
-                        selected
-                          ? "border-[#A9C9FF] bg-[#1C2A40] text-[#E7EDF8]"
-                          : "border-[#26344A] bg-[#142033]/50 text-[#9AA8BE] hover:border-[#80ABF5]/50 hover:text-[#E7EDF8]"
-                      )}
-                    >
-                      <CategoryIcon
-                        icon={cat.icon}
-                        color={cat.color}
-                        size="sm"
-                      />
-                      <span className="line-clamp-1 text-[11px] font-medium">
-                        {cat.name}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 4. Transaction Name */}
-            <div className="space-y-1.5">
-              <Label htmlFor="tx-title" className="text-[#E7EDF8]">
-                Transaction Name
-              </Label>
-              <Input
-                id="tx-title"
-                placeholder="e.g., Lunch, Bus Ticket, Monthly Salary"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                required
-                maxLength={200}
-                className="border-[#26344A] bg-[#142033]"
-              />
-            </div>
-
-            {/* 5. Date & Account */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="tx-date" className="text-[#E7EDF8]">
-                  Date
-                </Label>
-                <div className="relative">
-                  <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9AA8BE]" />
-                  <Input
-                    id="tx-date"
-                    type="date"
-                    value={dateStr}
-                    onChange={(e) => setDateStr(e.target.value)}
-                    required
-                    className="border-[#26344A] bg-[#142033] pl-9"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-[#E7EDF8]">Account</Label>
-                <Select
-                  value={paymentMethod}
-                  onValueChange={(v) => setPaymentMethod(v as PaymentMethod)}
+                  <ArrowDownRight className="h-4 w-4" />
+                  Expense
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleTypeChange("INCOME")}
+                  className={cn(
+                    "flex h-10 items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition-colors",
+                    type === "INCOME"
+                      ? "border-[#55D99A] bg-[#55D99A]/15 text-[#55D99A]"
+                      : "border-[#26344A] bg-[#142033]/60 text-[#9AA8BE] hover:text-[#E7EDF8]"
+                  )}
                 >
-                  <SelectTrigger className="border-[#26344A] bg-[#142033]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(PAYMENT_METHOD_LABELS).map(([val, label]) => (
-                      <SelectItem key={val} value={val}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  <ArrowUpRight className="h-4 w-4" />
+                  Income
+                </button>
               </div>
-            </div>
 
-            {/* 6. Progressive Disclosure: More Options */}
-            <div>
-              <button
-                type="button"
-                onClick={() => setShowMore((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#A9C9FF] hover:underline"
-              >
-                {showMore ? (
-                  <>
-                    <ChevronUp className="h-3.5 w-3.5" />
-                    Hide More Options
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="h-3.5 w-3.5" />
-                    More Options (time, notes)
-                  </>
-                )}
-              </button>
-
-              {showMore && (
-                <div className="mt-3 space-y-3 rounded-xl border border-[#26344A] bg-[#142033]/50 p-3">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="tx-time" className="text-xs text-[#9AA8BE]">
-                        Time
-                      </Label>
-                      <Input
-                        id="tx-time"
-                        type="time"
-                        value={timeStr}
-                        onChange={(e) => setTimeStr(e.target.value)}
-                        className="border-[#26344A] bg-[#142033]"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="tx-desc" className="text-xs text-[#9AA8BE]">
-                        Short Summary (optional)
-                      </Label>
-                      <Input
-                        id="tx-desc"
-                        placeholder="Merchant or place..."
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        maxLength={1000}
-                        className="border-[#26344A] bg-[#142033]"
-                      />
+              {/* 2. Amount with Configured Currency & Localized Preview */}
+              <div className="rounded-2xl border border-[#26344A] bg-[#142033] px-4 py-3.5">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <CategoryIcon
+                      icon={selectedCategory?.icon}
+                      color={selectedCategory?.color}
+                      size="lg"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-[#9AA8BE]">
+                        Category
+                      </p>
+                      <p className="truncate text-sm font-semibold text-[#E7EDF8]">
+                        {selectedCategory?.name ?? "Choose below"}
+                      </p>
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="tx-notes" className="text-xs text-[#9AA8BE]">
-                      Notes (optional)
-                    </Label>
-                    <Textarea
-                      id="tx-notes"
-                      placeholder="Add extra notes..."
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      rows={2}
-                      maxLength={2000}
-                      className="border-[#26344A] bg-[#142033]"
+                  <div className="flex min-w-0 items-baseline justify-end gap-1">
+                    <span
+                      className={cn(
+                        "text-2xl font-bold",
+                        type === "INCOME" ? "text-[#55D99A]" : "text-[#E7EDF8]"
+                      )}
+                    >
+                      {symbol}
+                    </span>
+                    <input
+                      id="tx-amount"
+                      aria-label={`Amount (${currency})`}
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      required
+                      className="w-28 sm:w-36 bg-transparent text-right text-3xl font-bold tabular-nums text-[#E7EDF8] placeholder:text-[#4A5568] focus:outline-none"
                     />
                   </div>
                 </div>
-              )}
+                <p className="mt-1.5 min-h-[16px] text-right text-[11px] text-[#9AA8BE]">
+                  {formattedPreview ? formattedPreview : `Currency: ${currency}`}
+                </p>
+              </div>
+
+              {/* 3. Fixed-Height Category Selector (prevents jumping between Income/Expense) */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-[#9AA8BE]">
+                  Category
+                </Label>
+                <div className="grid h-[142px] grid-cols-3 content-start gap-2 overflow-y-auto rounded-xl border border-[#26344A]/70 bg-[#142033]/25 p-2 sm:grid-cols-4">
+                  {activeCategoriesForType.map((cat) => {
+                    const selected = cat.id === categoryId;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCategoryId(cat.id)}
+                        className={cn(
+                          "flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center transition-colors",
+                          selected
+                            ? "border-[#A9C9FF] bg-[#1C2A40] text-[#E7EDF8]"
+                            : "border-[#26344A] bg-[#142033]/50 text-[#9AA8BE] hover:border-[#80ABF5]/50 hover:text-[#E7EDF8]"
+                        )}
+                      >
+                        <CategoryIcon
+                          icon={cat.icon}
+                          color={cat.color}
+                          size="sm"
+                        />
+                        <span className="line-clamp-1 text-[11px] font-medium">
+                          {cat.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4. Description / Title */}
+              <div className="space-y-1.5">
+                <Label htmlFor="tx-title" className="text-[#E7EDF8]">
+                  Description
+                </Label>
+                <Input
+                  id="tx-title"
+                  placeholder="e.g., Lunch, Bus Ticket, Monthly Salary"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  required
+                  maxLength={200}
+                  className="border-[#26344A] bg-[#142033]"
+                />
+              </div>
+
+              {/* 5. Date, Time & Payment Method */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="tx-date" className="text-[#E7EDF8]">
+                    Date
+                  </Label>
+                  <div className="relative">
+                    <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9AA8BE]" />
+                    <Input
+                      id="tx-date"
+                      type="date"
+                      value={dateStr}
+                      onChange={(e) => setDateStr(e.target.value)}
+                      required
+                      className="border-[#26344A] bg-[#142033] pl-9"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="tx-time" className="text-[#E7EDF8]">
+                    Time
+                  </Label>
+                  <Input
+                    id="tx-time"
+                    type="time"
+                    value={timeStr}
+                    onChange={(e) => setTimeStr(e.target.value)}
+                    className="border-[#26344A] bg-[#142033]"
+                  />
+                </div>
+
+                <div className="col-span-2 space-y-1.5 sm:col-span-1">
+                  <Label className="text-[#E7EDF8]">Payment Method</Label>
+                  <Select
+                    value={paymentMethod}
+                    onValueChange={(v) => setPaymentMethod(v as PaymentMethod)}
+                  >
+                    <SelectTrigger className="border-[#26344A] bg-[#142033]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(PAYMENT_METHOD_LABELS).map(
+                        ([val, label]) => (
+                          <SelectItem key={val} value={val}>
+                            {label}
+                          </SelectItem>
+                        )
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {/* 6. Additional Information (Notes) — fixed slot, no collapsing jump */}
+              <div className="space-y-1.5">
+                <Label htmlFor="tx-notes" className="text-xs text-[#9AA8BE]">
+                  Notes (optional)
+                </Label>
+                <Textarea
+                  id="tx-notes"
+                  placeholder="Optional merchant, receipt, or extra details..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  rows={2}
+                  maxLength={2000}
+                  className="resize-none border-[#26344A] bg-[#142033]"
+                />
+              </div>
+
+              {/* Fixed feedback line inside body */}
+              <div className="min-h-[20px]">
+                {error && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-[#F08080]/40 bg-[#F08080]/10 px-3 py-2 text-xs text-[#F08080]"
+                  >
+                    {error}
+                  </p>
+                )}
+              </div>
             </div>
 
-            {/* 7. Primary Save & Optional Delete Actions */}
-            <div className="flex flex-wrap items-center gap-2 pt-2">
+            {/* Pinned Predictable Footer */}
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[#26344A] bg-[#0A101C] px-5 py-3.5">
               {isEditing && (
                 <Button
                   type="button"
@@ -576,7 +549,7 @@ export function TransactionFormDialog({
               <Button
                 type="submit"
                 disabled={submitting}
-                className="flex-1 bg-[#A9C9FF] text-[#05060B] hover:bg-[#80ABF5] font-semibold"
+                className="flex-1 bg-[#A9C9FF] font-semibold text-[#05060B] hover:bg-[#80ABF5]"
               >
                 {submitting ? (
                   <>

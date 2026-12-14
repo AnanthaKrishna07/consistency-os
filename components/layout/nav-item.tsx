@@ -86,7 +86,7 @@ export function NavItem({
       aria-label={collapsed ? label : undefined}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-150",
+        "group relative flex min-h-[42px] md:min-h-0 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-150",
         isActive
           ? "bg-[#29D5F2]/10 text-[#29D5F2]"
           : "text-[#A0ADB8] hover:bg-[#1E2630]/80 hover:text-[#E2E8F0]",

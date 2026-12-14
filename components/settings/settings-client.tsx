@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SettingsNav } from "./settings-nav";
+import { InstallAppCard } from "@/components/pwa/install-app-card";
 
 const CURRENCIES = [
   { code: "INR", label: "INR — Indian Rupee (₹)" },
@@ -528,6 +529,9 @@ export function SettingsClient({
           </form>
         </CardContent>
       </Card>
+
+      {/* PWA Install Card */}
+      <InstallAppCard />
     </div>
   );
 }

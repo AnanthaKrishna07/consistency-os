@@ -19,45 +19,18 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ExactaLogo } from "@/components/brand/exacta-logo";
-import { NavItem, type NavIconName } from "./nav-item";
+import { NavItem } from "./nav-item";
 import { SignOutButton } from "./sign-out-button";
+import {
+  DAILY_ACTIVITIES_NAV,
+  GOALS_PROGRESS_NAV,
+  HOME_NAV,
+  MONEY_MANAGEMENT_NAV,
+} from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "exacta_sidebar_collapsed";
 const MONEY_SECTION_STORAGE_KEY = "exacta_money_nav_open";
-
-interface SidebarNavItemConfig {
-  href: string;
-  iconName: NavIconName;
-  label: string;
-  exact?: boolean;
-}
-
-const HOME_NAV: SidebarNavItemConfig[] = [
-  { href: "/dashboard", iconName: "LayoutDashboard", label: "Home", exact: true },
-];
-
-const DAILY_ACTIVITIES_NAV: SidebarNavItemConfig[] = [
-  { href: "/habits", iconName: "Target", label: "Habits" },
-  { href: "/schedule", iconName: "CalendarDays", label: "Schedule" },
-];
-
-const GOALS_PROGRESS_NAV: SidebarNavItemConfig[] = [
-  { href: "/goals", iconName: "Trophy", label: "Goals" },
-  { href: "/calendar", iconName: "Calendar", label: "Calendar" },
-  { href: "/journal", iconName: "BookOpen", label: "Journal" },
-  { href: "/analytics", iconName: "BarChart3", label: "Analytics" },
-];
-
-const MONEY_MANAGEMENT_NAV: SidebarNavItemConfig[] = [
-  { href: "/money", iconName: "LayoutGrid", label: "Money Overview", exact: true },
-  { href: "/money/transactions", iconName: "ArrowLeftRight", label: "Transactions" },
-  { href: "/money/categories", iconName: "Tags", label: "Categories" },
-  { href: "/money/budgets", iconName: "Wallet", label: "Budgets" },
-  { href: "/money/savings", iconName: "PiggyBank", label: "Savings Goals" },
-  { href: "/money/analytics", iconName: "BarChart3", label: "Financial Analytics" },
-  { href: "/money/reports", iconName: "FileText", label: "Reports & Export" },
-];
 
 export interface SidebarClientProps {
   userName: string | null;

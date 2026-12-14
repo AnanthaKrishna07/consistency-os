@@ -1,11 +1,9 @@
-import Link from "next/link";
 import { requireAuth } from "@/lib/auth-helpers";
 import { db } from "@/lib/db";
 import { Sidebar } from "@/components/layout/sidebar";
+import { MobileHeader } from "@/components/layout/mobile-header";
 import { MobileNav } from "@/components/layout/mobile-nav";
-import { SignOutButton } from "@/components/layout/sign-out-button";
 import { PwaStatusBanner } from "@/components/pwa/pwa-status-banner";
-import { ExactaLogo } from "@/components/brand/exacta-logo";
 import {
   HabitReminderManager,
   type HabitReminderTarget,
@@ -73,16 +71,13 @@ export default async function AppLayout({
 
       {/* Main content area */}
       <div className="flex w-full min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Compact mobile top header */}
-        <header className="flex items-center justify-between border-b border-[#1E2630] bg-[#11151B] px-4 py-2.5 md:hidden">
-          <Link href="/dashboard" className="flex items-center gap-2">
-            <ExactaLogo className="h-7 w-7" />
-            <span className="text-sm font-bold tracking-tight text-white">
-              Exacta
-            </span>
-          </Link>
-          <SignOutButton />
-        </header>
+        {/* Compact mobile top header with hamburger drawer trigger */}
+        <MobileHeader
+          userName={user.name ?? null}
+          userEmail={user.email ?? ""}
+          userImage={user.image ?? null}
+          moneyEnabled={moneyEnabled}
+        />
 
         {/* PWA offline / update / install banner */}
         <PwaStatusBanner />

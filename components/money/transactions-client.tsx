@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { addMonths, endOfMonth, format, startOfMonth, subMonths } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
 import {
@@ -83,7 +82,6 @@ export function TransactionsClient({
   currentPeriod,
   initialFilters,
 }: TransactionsClientProps) {
-  const router = useRouter();
   const locale = currencyLocale(currency);
   const todayStr = getLocalTodayStr(timezone);
   const yesterdayStr = shiftDateStr(todayStr, -1);
@@ -633,7 +631,6 @@ export function TransactionsClient({
         }
         onSaved={() => {
           void fetchTransactions();
-          router.refresh();
         }}
       />
     </div>
