@@ -1,19 +1,11 @@
+import { Suspense } from "react";
 import { requireAuth } from "@/lib/auth-helpers";
-import { db } from "@/lib/db";
 import { Sidebar } from "@/components/layout/sidebar";
 import { MobileHeader } from "@/components/layout/mobile-header";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { PwaStatusBanner } from "@/components/pwa/pwa-status-banner";
-import {
-  HabitReminderManager,
-  type HabitReminderTarget,
-} from "@/components/habits/habit-reminder-manager";
-import {
-  DEFAULT_TIMEZONE,
-  getLocalTodayStr,
-  localDateStrToStorageDate,
-} from "@/lib/productivity/dates";
-
+import { HabitRemindersLoader } from "@/components/habits/habit-reminders-loader";
+import { DEFAULT_TIMEZONE } from "@/lib/productivity/dates";
 import { getCachedUserSettings } from "@/lib/user-settings";
 
 export default async function AppLayout({
@@ -29,38 +21,6 @@ export default async function AppLayout({
 
   const moneyEnabled = settings?.moneyTrackerEnabled ?? false;
   const timezone = settings?.timezone || DEFAULT_TIMEZONE;
-  const todayStr = getLocalTodayStr(timezone);
-  const todayStorage = localDateStrToStorageDate(todayStr, timezone);
-
-  const reminderHabits = await db.habit.findMany({
-    where: {
-      userId: user.id,
-      isActive: true,
-      isPaused: false,
-      reminderEnabled: true,
-      reminderTime: { not: null },
-    },
-    select: {
-      id: true,
-      name: true,
-      reminderTime: true,
-      schedules: { select: { dayOfWeek: true } },
-      completions: {
-        where: { completedOn: todayStorage },
-        select: { id: true },
-      },
-    },
-  });
-
-  const reminders: HabitReminderTarget[] = reminderHabits
-    .filter((h): h is typeof h & { reminderTime: string } => Boolean(h.reminderTime))
-    .map((h) => ({
-      id: h.id,
-      name: h.name,
-      reminderTime: h.reminderTime,
-      scheduleDays: h.schedules.map((s) => s.dayOfWeek),
-      completedToday: h.completions.length > 0,
-    }));
 
   return (
     <div className="flex h-dvh w-full max-w-full overflow-hidden bg-[#080A0D]">
@@ -71,7 +31,7 @@ export default async function AppLayout({
 
       {/* Main content area */}
       <div className="flex w-full min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Compact mobile top header with hamburger drawer trigger */}
+        {/* Compact mobile top header with lazy hamburger drawer */}
         <MobileHeader
           userName={user.name ?? null}
           userEmail={user.email ?? ""}
@@ -89,7 +49,9 @@ export default async function AppLayout({
 
       {/* Mobile bottom nav — hidden on tablet & desktop */}
       <MobileNav moneyEnabled={moneyEnabled} />
-      <HabitReminderManager timezone={timezone} reminders={reminders} />
+      <Suspense fallback={null}>
+        <HabitRemindersLoader userId={user.id} timezone={timezone} />
+      </Suspense>
     </div>
   );
 }

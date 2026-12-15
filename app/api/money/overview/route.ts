@@ -5,9 +5,9 @@ import {
   handleUnexpectedError,
   requireApiUserId,
 } from "@/lib/api-utils";
-import { requireMoneyModuleApi } from "@/lib/finance/guard";
+import { requireMoneyModuleContext } from "@/lib/finance/guard";
 import { getMoneyOverviewData } from "@/lib/finance/queries";
-import { getLocalTodayStr, getUserTimezone } from "@/lib/productivity/dates";
+import { getLocalTodayStr } from "@/lib/productivity/dates";
 
 const VALID_METHODS = new Set<string>([
   "ALL",
@@ -27,10 +27,9 @@ export async function GET(request: Request) {
     if (authResult.response) return authResult.response;
     const { userId } = authResult;
 
-    const moduleGuard = await requireMoneyModuleApi(userId);
-    if (moduleGuard) return moduleGuard;
-
-    const timezone = await getUserTimezone(userId);
+    const ctx = await requireMoneyModuleContext(userId);
+    if (ctx.response) return ctx.response;
+    const { timezone } = ctx;
     const { searchParams } = new URL(request.url);
     const period =
       searchParams.get("period") ?? getLocalTodayStr(timezone).slice(0, 7);

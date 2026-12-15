@@ -20,9 +20,60 @@ import { DEFAULT_HABIT_COLOR } from "@/lib/productivity/habit-colors";
 import type {
   DailyCompletionTrendPoint,
   HabitAnalyticsRow,
+  HabitDTO,
   MoodCount,
   ProductivityAnalyticsDTO,
 } from "@/types/productivity";
+
+/**
+ * Pure computation of the daily habit completion trend over the last `days`
+ * calendar days using pre-fetched HabitDTOs (avoids redundant DB queries).
+ */
+export function computeHabitDailyTrend(
+  habits: HabitDTO[],
+  timezone: string,
+  days = 7
+): DailyCompletionTrendPoint[] {
+  const clampedDays = Math.max(7, Math.min(days, 90));
+  const todayStr = getLocalTodayStr(timezone);
+  const startStr = shiftDateStr(todayStr, -(clampedDays - 1));
+  const dateRange = listDateStrRange(startStr, todayStr);
+
+  const habitSets = habits.map((habit) => ({
+    scheduleDays: habit.scheduleDays,
+    pausedRanges: habit.pausedRanges,
+    isPaused: habit.isPaused,
+    completedSet: new Set(habit.completedDates),
+  }));
+
+  return dateRange.map((dayStr) => {
+    let scheduled = 0;
+    let completed = 0;
+
+    for (const h of habitSets) {
+      const paused = isHabitPausedOnDateStr(
+        dayStr,
+        h.pausedRanges,
+        h.isPaused,
+        todayStr
+      );
+      if (isHabitScheduledOnDateStr(h.scheduleDays, dayStr) && !paused) {
+        scheduled++;
+        if (h.completedSet.has(dayStr)) {
+          completed++;
+        }
+      }
+    }
+
+    return {
+      date: dayStr,
+      label: format(parseLocalDateStr(dayStr), "MMM d"),
+      completed,
+      scheduled,
+      rate: scheduled === 0 ? 0 : Math.round((completed / scheduled) * 100),
+    };
+  });
+}
 
 /**
  * Compute comprehensive productivity analytics over the last `days` calendar days
@@ -73,40 +124,9 @@ export async function getProductivityAnalytics(
     stats: habit.stats,
   }));
 
-  // Daily trend
-  let totalScheduledInPeriod = 0;
-  let totalCompletedInPeriod = 0;
-
-  const dailyTrend: DailyCompletionTrendPoint[] = dateRange.map((dayStr) => {
-    let scheduled = 0;
-    let completed = 0;
-
-    for (const h of habitData) {
-      const paused = isHabitPausedOnDateStr(
-        dayStr,
-        h.pausedRanges,
-        h.isPaused,
-        todayStr
-      );
-      if (isHabitScheduledOnDateStr(h.scheduleDays, dayStr) && !paused) {
-        scheduled++;
-        if (h.completedSet.has(dayStr)) {
-          completed++;
-        }
-      }
-    }
-
-    totalScheduledInPeriod += scheduled;
-    totalCompletedInPeriod += completed;
-
-    return {
-      date: dayStr,
-      label: format(parseLocalDateStr(dayStr), "MMM d"),
-      completed,
-      scheduled,
-      rate: scheduled === 0 ? 0 : Math.round((completed / scheduled) * 100),
-    };
-  });
+  const dailyTrend = computeHabitDailyTrend(habits, timezone, clampedDays);
+  const totalCompletedInPeriod = dailyTrend.reduce((acc, d) => acc + d.completed, 0);
+  const totalScheduledInPeriod = dailyTrend.reduce((acc, d) => acc + d.scheduled, 0);
 
   // Per-habit breakdown for the selected period
   const habitBreakdown: HabitAnalyticsRow[] = habitData

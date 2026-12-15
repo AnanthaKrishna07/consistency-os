@@ -26,6 +26,7 @@ import {
   GOALS_PROGRESS_NAV,
   HOME_NAV,
   MONEY_MANAGEMENT_NAV,
+  isNavRouteActive,
 } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
@@ -179,7 +180,12 @@ export function SidebarClient({
             )}
             <div className="space-y-0.5">
               {HOME_NAV.map((item) => (
-                <NavItem key={item.href} {...item} collapsed={collapsed} />
+                <NavItem
+                  key={item.href}
+                  {...item}
+                  collapsed={collapsed}
+                  isActive={isNavRouteActive(pathname, item.href, item.exact)}
+                />
               ))}
             </div>
           </div>
@@ -195,7 +201,12 @@ export function SidebarClient({
             )}
             <div className="space-y-0.5">
               {DAILY_ACTIVITIES_NAV.map((item) => (
-                <NavItem key={item.href} {...item} collapsed={collapsed} />
+                <NavItem
+                  key={item.href}
+                  {...item}
+                  collapsed={collapsed}
+                  isActive={isNavRouteActive(pathname, item.href, item.exact)}
+                />
               ))}
             </div>
           </div>
@@ -211,7 +222,12 @@ export function SidebarClient({
             )}
             <div className="space-y-0.5">
               {GOALS_PROGRESS_NAV.map((item) => (
-                <NavItem key={item.href} {...item} collapsed={collapsed} />
+                <NavItem
+                  key={item.href}
+                  {...item}
+                  collapsed={collapsed}
+                  isActive={isNavRouteActive(pathname, item.href, item.exact)}
+                />
               ))}
             </div>
           </div>
@@ -241,6 +257,11 @@ export function SidebarClient({
                           key={item.href}
                           {...item}
                           collapsed={collapsed}
+                          isActive={isNavRouteActive(
+                            pathname,
+                            item.href,
+                            item.exact
+                          )}
                         />
                       ))}
                     </div>
@@ -285,6 +306,11 @@ export function SidebarClient({
                           key={item.href}
                           {...item}
                           collapsed={collapsed}
+                          isActive={isNavRouteActive(
+                            pathname,
+                            item.href,
+                            item.exact
+                          )}
                         />
                       ))}
                     </div>
@@ -309,6 +335,7 @@ export function SidebarClient({
                 iconName="Settings"
                 label="Settings"
                 collapsed={collapsed}
+                isActive={isNavRouteActive(pathname, "/settings")}
               />
               {collapsed ? (
                 <Tooltip>

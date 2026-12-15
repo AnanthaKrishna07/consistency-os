@@ -33,6 +33,16 @@ export const MONEY_MANAGEMENT_NAV: NavItemConfig[] = [
   { href: "/money/reports", iconName: "FileText", label: "Reports & Export" },
 ];
 
+export function isNavRouteActive(
+  pathname: string,
+  href: string,
+  exact = false
+): boolean {
+  return exact
+    ? pathname === href
+    : pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export function getMobileBottomNav(moneyEnabled: boolean): NavItemConfig[] {
   return [
     { href: "/dashboard", iconName: "LayoutDashboard", label: "Home", exact: true },

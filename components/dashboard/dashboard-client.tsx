@@ -43,7 +43,8 @@ interface DashboardClientProps {
   initialGoals: GoalDTO[];
   todayJournal: JournalEntryDTO | null;
   trend7d: DailyCompletionTrendPoint[];
-  financeSummary: DashboardFinanceSummaryDTO | null;
+  financeSummary?: DashboardFinanceSummaryDTO | null;
+  financeSlot?: React.ReactNode;
 }
 
 export function DashboardClient({
@@ -56,7 +57,8 @@ export function DashboardClient({
   initialGoals,
   todayJournal,
   trend7d,
-  financeSummary,
+  financeSummary = null,
+  financeSlot,
 }: DashboardClientProps) {
   const router = useRouter();
   const [habits, setHabits] = useState<HabitDTO[]>(initialHabits);
@@ -545,8 +547,12 @@ export function DashboardClient({
         </Card>
       </div>
 
-      {/* Optional Money Tracker Summary (gated by UserSettings.moneyTrackerEnabled) */}
-      <DashboardFinanceSection financeSummary={financeSummary} />
+      {/* Optional Money Tracker Summary (streamed via Suspense when enabled) */}
+      {financeSlot !== undefined ? (
+        financeSlot
+      ) : (
+        <DashboardFinanceSection financeSummary={financeSummary} />
+      )}
     </div>
   );
 }

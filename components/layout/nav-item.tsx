@@ -65,6 +65,7 @@ interface NavItemProps {
   label: string;
   collapsed?: boolean;
   exact?: boolean;
+  isActive?: boolean;
 }
 
 export function NavItem({
@@ -73,11 +74,14 @@ export function NavItem({
   label,
   collapsed = false,
   exact = false,
+  isActive: isActiveProp,
 }: NavItemProps) {
   const pathname = usePathname();
-  const isActive = exact
-    ? pathname === href
-    : pathname === href || pathname.startsWith(`${href}/`);
+  const isActive =
+    isActiveProp ??
+    (exact
+      ? pathname === href
+      : pathname === href || pathname.startsWith(`${href}/`));
   const Icon = ICON_MAP[iconName];
 
   const link = (

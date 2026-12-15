@@ -121,10 +121,58 @@ export function parseDecimal(value: string): Decimal {
 // CURRENCY FORMATTING (presentation layer only)
 // ============================================================
 
+const currencyFormatterCache = new Map<string, Intl.NumberFormat>();
+const compactFormatterCache = new Map<string, Intl.NumberFormat>();
+
+function getCurrencyFormatter(currency: string, locale: string): Intl.NumberFormat {
+  const key = `${locale}|${currency}`;
+  let formatter = currencyFormatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    currencyFormatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
+function getCompactCurrencyFormatter(
+  currency: string,
+  locale: string
+): Intl.NumberFormat {
+  const key = `${locale}|${currency}`;
+  let formatter = compactFormatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      notation: "compact",
+      maximumFractionDigits: 1,
+    });
+    compactFormatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
+/**
+ * Return the currency symbol for a given ISO 4217 currency code using cached Intl.NumberFormat.
+ */
+export function getCurrencySymbol(currency: string = "INR"): string {
+  try {
+    const parts = getCurrencyFormatter(currency, currencyLocale(currency)).formatToParts(0);
+    return parts.find((p) => p.type === "currency")?.value ?? currency;
+  } catch {
+    return currency;
+  }
+}
+
 /**
  * Format a Decimal amount as a localised currency string.
  *
- * Uses Intl.NumberFormat — formatting only, no arithmetic.
+ * Uses cached Intl.NumberFormat — formatting only, no arithmetic.
  *
  * Examples:
  *   formatCurrency(Decimal("125000"), "INR", "en-IN") → "₹1,25,000.00"
@@ -138,12 +186,7 @@ export function formatCurrency(
   // Convert to number only for Intl.NumberFormat — arithmetic is already done
   const numericValue = toDecimal(amount).toNumber();
   const resolvedLocale = locale ?? currencyLocale(currency);
-  return new Intl.NumberFormat(resolvedLocale, {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(numericValue);
+  return getCurrencyFormatter(currency, resolvedLocale).format(numericValue);
 }
 
 /**
@@ -156,12 +199,7 @@ export function formatCompactCurrency(
 ): string {
   const numericValue = toDecimal(amount).toNumber();
   const resolvedLocale = locale ?? currencyLocale(currency);
-  return new Intl.NumberFormat(resolvedLocale, {
-    style: "currency",
-    currency,
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(numericValue);
+  return getCompactCurrencyFormatter(currency, resolvedLocale).format(numericValue);
 }
 
 /**

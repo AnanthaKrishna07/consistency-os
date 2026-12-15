@@ -2,9 +2,8 @@ import { NextResponse } from "next/server";
 import { format, startOfMonth, endOfMonth } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
 import { apiError, handleUnexpectedError, requireApiUserId } from "@/lib/api-utils";
-import { requireMoneyModuleApi } from "@/lib/finance/guard";
+import { requireMoneyModuleContext } from "@/lib/finance/guard";
 import { getSerializedFinancialAnalytics } from "@/lib/finance/queries";
-import { getUserTimezone } from "@/lib/productivity/dates";
 
 export async function GET(request: Request) {
   try {
@@ -12,10 +11,9 @@ export async function GET(request: Request) {
     if (authResult.response) return authResult.response;
     const { userId } = authResult;
 
-    const moduleGuard = await requireMoneyModuleApi(userId);
-    if (moduleGuard) return moduleGuard;
-
-    const timezone = await getUserTimezone(userId);
+    const ctx = await requireMoneyModuleContext(userId);
+    if (ctx.response) return ctx.response;
+    const { timezone } = ctx;
     const nowZoned = toZonedTime(new Date(), timezone);
     const defaultFrom = format(startOfMonth(nowZoned), "yyyy-MM-dd");
     const defaultTo = format(endOfMonth(nowZoned), "yyyy-MM-dd");

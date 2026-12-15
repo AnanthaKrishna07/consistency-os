@@ -49,3 +49,30 @@ export async function requireMoneyModuleApi(
   }
   return null;
 }
+
+/**
+ * Single-query API guard that verifies Money Tracker is enabled and returns
+ * the user's configured timezone, currency, and budget warning threshold.
+ */
+export async function requireMoneyModuleContext(userId: string): Promise<
+  | { response: NextResponse; timezone?: never; currency?: never; budgetWarningThreshold?: never }
+  | { response?: never; timezone: string; currency: string; budgetWarningThreshold: number }
+> {
+  const settings = await getCachedUserSettings(userId);
+  if (!settings?.moneyTrackerEnabled) {
+    return {
+      response: NextResponse.json(
+        {
+          error:
+            "Money Tracker module is currently disabled. Enable it in Settings → Modules.",
+        },
+        { status: 403 }
+      ),
+    };
+  }
+  return {
+    timezone: settings.timezone || "Asia/Kolkata",
+    currency: settings.currency || "INR",
+    budgetWarningThreshold: settings.budgetWarningThreshold ?? 80,
+  };
+}

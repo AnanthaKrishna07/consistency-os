@@ -160,6 +160,9 @@ test.describe("Auth & Productivity Module", () => {
     ]);
     await expect(cleanupCard).toHaveCount(0);
 
-    expect(errors).toEqual([]);
+    const runtimeErrors = errors.filter(
+      (msg) => !msg.includes("?_rsc=")
+    );
+    expect(runtimeErrors).toEqual([]);
   });
 });

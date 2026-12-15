@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import { fromZonedTime, toZonedTime } from "date-fns-tz";
 import {
@@ -29,7 +29,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CategoryIcon } from "./category-badge";
-import { currencyLocale, formatCurrency } from "@/lib/finance/decimal";
+import {
+  currencyLocale,
+  formatCurrency,
+  getCurrencySymbol,
+} from "@/lib/finance/decimal";
 import { cn } from "@/lib/utils";
 import type { CategoryDTO, TransactionDTO } from "@/types/money";
 import type { PaymentMethod, TransactionType } from "@prisma/client";
@@ -43,17 +47,41 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   OTHER: "Other",
 };
 
-function getCurrencySymbol(currency: string): string {
-  try {
-    const parts = new Intl.NumberFormat(currencyLocale(currency), {
-      style: "currency",
-      currency,
-    }).formatToParts(0);
-    return parts.find((p) => p.type === "currency")?.value ?? currency;
-  } catch {
-    return currency;
-  }
-}
+const CategoryGrid = memo(function CategoryGrid({
+  categories,
+  selectedId,
+  onSelect,
+}: {
+  categories: CategoryDTO[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div className="grid h-[142px] grid-cols-3 content-start gap-2 overflow-y-auto rounded-xl border border-[#26344A]/70 bg-[#142033]/25 p-2 sm:grid-cols-4">
+      {categories.map((cat) => {
+        const selected = cat.id === selectedId;
+        return (
+          <button
+            key={cat.id}
+            type="button"
+            onClick={() => onSelect(cat.id)}
+            className={cn(
+              "flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center transition-colors",
+              selected
+                ? "border-[#A9C9FF] bg-[#1C2A40] text-[#E7EDF8]"
+                : "border-[#26344A] bg-[#142033]/50 text-[#9AA8BE] hover:border-[#80ABF5]/50 hover:text-[#E7EDF8]"
+            )}
+          >
+            <CategoryIcon icon={cat.icon} color={cat.color} size="sm" />
+            <span className="line-clamp-1 text-[11px] font-medium">
+              {cat.name}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+});
 
 interface TransactionFormDialogProps {
   open: boolean;
@@ -98,14 +126,18 @@ export function TransactionFormDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const activeCategoriesForType = categories.filter(
-    (c) => !c.isArchived && c.type === type
+  const activeCategoriesForType = useMemo(
+    () => categories.filter((c) => !c.isArchived && c.type === type),
+    [categories, type]
   );
 
-  const selectedCategory =
-    activeCategoriesForType.find((c) => c.id === categoryId) ??
-    categories.find((c) => c.id === categoryId) ??
-    null;
+  const selectedCategory = useMemo(
+    () =>
+      activeCategoriesForType.find((c) => c.id === categoryId) ??
+      categories.find((c) => c.id === categoryId) ??
+      null,
+    [activeCategoriesForType, categories, categoryId]
+  );
 
   const trimmedAmount = amount.trim();
   const isValidPositiveAmount =
@@ -396,33 +428,11 @@ export function TransactionFormDialog({
                 <Label className="text-xs font-medium text-[#9AA8BE]">
                   Category
                 </Label>
-                <div className="grid h-[142px] grid-cols-3 content-start gap-2 overflow-y-auto rounded-xl border border-[#26344A]/70 bg-[#142033]/25 p-2 sm:grid-cols-4">
-                  {activeCategoriesForType.map((cat) => {
-                    const selected = cat.id === categoryId;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setCategoryId(cat.id)}
-                        className={cn(
-                          "flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center transition-colors",
-                          selected
-                            ? "border-[#A9C9FF] bg-[#1C2A40] text-[#E7EDF8]"
-                            : "border-[#26344A] bg-[#142033]/50 text-[#9AA8BE] hover:border-[#80ABF5]/50 hover:text-[#E7EDF8]"
-                        )}
-                      >
-                        <CategoryIcon
-                          icon={cat.icon}
-                          color={cat.color}
-                          size="sm"
-                        />
-                        <span className="line-clamp-1 text-[11px] font-medium">
-                          {cat.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <CategoryGrid
+                  categories={activeCategoriesForType}
+                  selectedId={categoryId}
+                  onSelect={setCategoryId}
+                />
               </div>
 
               {/* 4. Description / Title */}

@@ -2,13 +2,12 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { apiError, handleUnexpectedError, requireApiUserId } from "@/lib/api-utils";
-import { requireMoneyModuleApi } from "@/lib/finance/guard";
+import { requireMoneyModuleApi, requireMoneyModuleContext } from "@/lib/finance/guard";
 import { serializeDecimal } from "@/lib/finance/decimal";
 import {
   getFilteredTransactions,
   serializeTransaction,
 } from "@/lib/finance/queries";
-import { getUserTimezone } from "@/lib/productivity/dates";
 import {
   CreateTransactionSchema,
   TransactionFiltersSchema,
@@ -20,8 +19,8 @@ export async function GET(request: Request) {
     if (authResult.response) return authResult.response;
     const { userId } = authResult;
 
-    const moduleGuard = await requireMoneyModuleApi(userId);
-    if (moduleGuard) return moduleGuard;
+    const ctx = await requireMoneyModuleContext(userId);
+    if (ctx.response) return ctx.response;
 
     const { searchParams } = new URL(request.url);
     const rawFilters = Object.fromEntries(searchParams.entries());
@@ -34,8 +33,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const timezone = await getUserTimezone(userId);
-    const data = await getFilteredTransactions(userId, timezone, parsed.data);
+    const data = await getFilteredTransactions(userId, ctx.timezone, parsed.data);
 
     return NextResponse.json(data);
   } catch (err) {

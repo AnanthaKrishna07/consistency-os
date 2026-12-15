@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { format } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
@@ -8,31 +9,25 @@ import {
   getLocalTodayStr,
   localDateRangeToUtc,
   localDateStrToStorageDate,
-  parseLocalDateStr,
-  shiftDateStr,
   storageDateToLocalDateStr,
 } from "@/lib/productivity/dates";
 import { getHabitsWithStats } from "@/lib/productivity/habits";
 import { getGoalsWithProgress } from "@/lib/productivity/goals";
-import { getProductivityAnalytics } from "@/lib/productivity/analytics";
-import {
-  getDailySpendingTrend,
-  getFinancialDashboardSummary,
-} from "@/lib/finance/service";
-import { addDecimals, serializeDecimal, toDecimal } from "@/lib/finance/decimal";
+import { computeHabitDailyTrend } from "@/lib/productivity/analytics";
+import { getCachedUserSettings } from "@/lib/user-settings";
 import { DashboardClient } from "@/components/dashboard/dashboard-client";
+import {
+  DashboardFinanceLoader,
+  DashboardFinanceSkeleton,
+} from "@/components/dashboard/dashboard-finance-loader";
 import type { JournalEntryDTO, ScheduleItemDTO } from "@/types/productivity";
-import type { DashboardFinanceSummaryDTO } from "@/types/money";
 
 export const metadata: Metadata = {
   title: "Dashboard",
 };
 
-import { getCachedUserSettings } from "@/lib/user-settings";
-
 export default async function DashboardPage() {
   const user = await requireAuth();
-
   const settings = await getCachedUserSettings(user.id);
 
   const timezone = settings?.timezone || DEFAULT_TIMEZONE;
@@ -47,7 +42,9 @@ export default async function DashboardPage() {
   const { utcFrom, utcTo } = localDateRangeToUtc(todayStr, todayStr, timezone);
   const todayStorage = localDateStrToStorageDate(todayStr, timezone);
 
-  const [habits, scheduleRows, goals, journalRow, analytics] = await Promise.all([
+  // Run primary productivity queries in a single parallel batch.
+  // 7-day trend is derived directly from `habits` with zero extra DB queries.
+  const [habits, scheduleRows, goals, journalRow] = await Promise.all([
     getHabitsWithStats(user.id, timezone, false),
     db.scheduleItem.findMany({
       where: { userId: user.id, date: { gte: utcFrom, lte: utcTo } },
@@ -57,64 +54,9 @@ export default async function DashboardPage() {
     db.journalEntry.findUnique({
       where: { userId_date: { userId: user.id, date: todayStorage } },
     }),
-    getProductivityAnalytics(user.id, timezone, 7),
   ]);
 
-  let financeSummary: DashboardFinanceSummaryDTO | null = null;
-
-  if (moneyEnabled) {
-    const rawWidgets =
-      settings?.dashboardFinanceWidgets &&
-      typeof settings.dashboardFinanceWidgets === "object" &&
-      !Array.isArray(settings.dashboardFinanceWidgets)
-        ? (settings.dashboardFinanceWidgets as Record<string, boolean>)
-        : {};
-
-    const widgets = {
-      monthlyIncome: rawWidgets.monthlyIncome ?? true,
-      monthlyExpenses: rawWidgets.monthlyExpenses ?? true,
-      balance: rawWidgets.balance ?? true,
-      savings: rawWidgets.savings ?? true,
-      miniChart: rawWidgets.miniChart ?? true,
-    };
-
-    const [finDashboard, spending14d] = await Promise.all([
-      getFinancialDashboardSummary(user.id, timezone),
-      widgets.miniChart
-        ? getDailySpendingTrend(
-            user.id,
-            {
-              from: parseLocalDateStr(shiftDateStr(todayStr, -13)),
-              to: parseLocalDateStr(todayStr),
-            },
-            timezone
-          )
-        : Promise.resolve([]),
-    ]);
-
-    const totalSaved = finDashboard.savingsGoals.reduce(
-      (acc, g) => addDecimals(acc, g.currentAmount),
-      toDecimal(0)
-    );
-
-    financeSummary = {
-      currency,
-      widgets,
-      income: serializeDecimal(finDashboard.currentMonth.income),
-      expenses: serializeDecimal(finDashboard.currentMonth.expenses),
-      balance: serializeDecimal(finDashboard.currentMonth.balance),
-      savingsRate: finDashboard.currentMonth.savingsRate,
-      totalSaved: serializeDecimal(totalSaved),
-      savingsGoalCount: finDashboard.savingsGoals.length,
-      miniChart: spending14d.map((d) => ({
-        date: d.date,
-        label: format(parseLocalDateStr(d.date), "MMM d"),
-        amount: serializeDecimal(d.amount),
-        numericAmount: d.amount.toNumber(),
-        transactionCount: d.transactionCount,
-      })),
-    };
-  }
+  const trend7d = computeHabitDailyTrend(habits, timezone, 7);
 
   const schedule: ScheduleItemDTO[] = scheduleRows.map((item) => ({
     id: item.id,
@@ -142,6 +84,36 @@ export default async function DashboardPage() {
       }
     : null;
 
+  let financeSlot: React.ReactNode = null;
+  if (moneyEnabled) {
+    const rawWidgets =
+      settings?.dashboardFinanceWidgets &&
+      typeof settings.dashboardFinanceWidgets === "object" &&
+      !Array.isArray(settings.dashboardFinanceWidgets)
+        ? (settings.dashboardFinanceWidgets as Record<string, boolean>)
+        : {};
+
+    const widgets = {
+      monthlyIncome: rawWidgets.monthlyIncome ?? true,
+      monthlyExpenses: rawWidgets.monthlyExpenses ?? true,
+      balance: rawWidgets.balance ?? true,
+      savings: rawWidgets.savings ?? true,
+      miniChart: rawWidgets.miniChart ?? true,
+    };
+
+    financeSlot = (
+      <Suspense fallback={<DashboardFinanceSkeleton />}>
+        <DashboardFinanceLoader
+          userId={user.id}
+          timezone={timezone}
+          currency={currency}
+          todayStr={todayStr}
+          widgets={widgets}
+        />
+      </Suspense>
+    );
+  }
+
   return (
     <DashboardClient
       userName={user.name?.split(" ")[0] ?? "there"}
@@ -152,8 +124,8 @@ export default async function DashboardPage() {
       initialSchedule={schedule}
       initialGoals={goals}
       todayJournal={todayJournal}
-      trend7d={analytics.dailyTrend}
-      financeSummary={financeSummary}
+      trend7d={trend7d}
+      financeSlot={financeSlot}
     />
   );
 }
